@@ -1,4 +1,4 @@
-﻿"""Browser test of the web page: clicks through steps 1-7 and saves screenshots at several zoom levels.
+﻿"""Browser test of the web page: clicks through steps 1-9 and saves screenshots at several zoom levels.
 
   env\\Scripts\\python.exe tests\\e2e_webui.py [--template result\\_install_test] [--shots <dir>]
 
@@ -86,8 +86,11 @@ def main():
     with sync_playwright() as pw:
         br = pw.chromium.launch(channel=a.channel, headless=not a.headed)
         pg = br.new_page(viewport={'width': 1500, 'height': 1000})
-        pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
-        pg.on('pageerror', lambda e: errors.append(str(e)))
+        def on_console(m):  # printed as it happens (with the url), so a failure can be placed in the flow
+            if m.type == 'error':
+                errors.append(m.text); print(f"  console error: {m.text} {m.location.get('url', '')}", flush=True)
+        pg.on('console', on_console)
+        pg.on('pageerror', lambda e: (errors.append(str(e)), print(f'  page error: {e!r}', flush=True)))
         pg.on('dialog', lambda d: d.accept())
         shot = lambda n, full=True: pg.screenshot(path=osp.join(a.shots, n), full_page=full)  # noqa: E731
 
@@ -518,22 +521,213 @@ def main():
         tw = [s for s in project()['slots'] if s['name'] == 'topwear'][0]
         check('erase' not in tw and info_px() > px_erased, f'손질 초기화 → 지운 곳 되살아남 ({px_erased} → {info_px()}px)')
         check(not pg.is_enabled('#edReset'), '초기화한 뒤에는 버튼 꺼짐')
+
+        # ---- 8. split for rigging (from final_v1 above)
+        pg.click('nav button[data-tab=rig]')
+        wait_sel('#rigStart')
+        shot('21_rig_start.png')
+        pg.click('#rigStart')
+        wait_sel('#rgCanvas'); time.sleep(0.8)
+        rig_dir = osp.join(data, 'webui_projects', 'miku', 'rig')
+        rstate = lambda: json.load(open(osp.join(rig_dir, 'state.json'), encoding='utf-8'))  # noqa: E731
+        v1n = [L['name'] for L in json.load(open(osp.join(fin, 'mix.json'), encoding='utf-8'))['layers_front_to_back']]
+        check([p['name'] for p in rstate()['parts']] == v1n, f'v1 레이어 {len(v1n)}장을 조각 목록으로 가져옴')
+
+        def rig_select(name):
+            pg.click(f'#rigList a.nm[title="{name}"]'); time.sleep(0.6)
+
+        def rig_click(pts):
+            pg.evaluate("window.scrollTo(0, document.querySelector('#rgCanvas').getBoundingClientRect().top + scrollY - 10)")
+            time.sleep(0.3)
+            bx = pg.query_selector('#rgCanvas').bounding_box(); sc = bx['width'] / 1024
+            for x, y in pts:
+                pg.mouse.click(bx['x'] + x * sc, bx['y'] + y * sc); time.sleep(0.05)
+
+        def rbox(name):
+            pid = [p for p in rstate()['parts'] if p['name'] == name][0]['id']
+            return pg.evaluate(f"S.rig.boxes['{pid}']")
+
+        # joint: a line across the left leg
+        rig_select('legwear-l')
+        b = rbox('legwear-l'); ym = b[1] + (b[3] - b[1]) * 0.55
+        rig_click([(b[0] - 15, ym), (b[2] + 15, ym)])
+        check('2/2' in pg.inner_text('#rgPts'), '관절 선: 점 2개')
+        check(pg.input_value('#rgUp') == 'thigh_l' and pg.input_value('#rgLo') == 'shin_l', '다리 조각 이름 기본값 thigh_l / shin_l')
+        pg.click('#rgJointGo'); wait_sel('#rgCheckBox')
+        check(len(pg.query_selector_all('#rgPreview .pick')) == 3, '관절 미리보기: 조각 3개 (종아리, 허벅지, 관절 외곽선) + 확인 그림')
+        shot('22_rig_joint_preview.png')
+        pg.click('#rgApply')
+        pg.wait_for_function("document.querySelector('#msg').textContent.includes('적용')")
+        st_ = rstate(); nm_ = [p['name'] for p in st_['parts']]
+        check({'thigh_l', 'shin_l', 'shin_l_joint_line'} <= set(nm_) and 'legwear-l' not in nm_, '관절 적용: legwear-l → thigh_l, shin_l, shin_l_joint_line')
+        check(st_['bones']['shin_l']['parent'] == 'thigh_l', '시험용 뼈: shin_l의 부모 = thigh_l')
+        # joint, curve: a V across the right leg, cap size 20px
+        rig_select('legwear-r')
+        pg.click('#rgJShape button[data-v=curve]'); time.sleep(0.3)
+        b = rbox('legwear-r'); ym = b[1] + (b[3] - b[1]) * 0.55
+        rig_click([(b[0] - 15, ym - 10), ((b[0] + b[2]) / 2, ym + 12), (b[2] + 15, ym - 10)])
+        check('찍은 점 3개' in pg.inner_text('#rgPts'), '곡선 관절 선: 점 3개')
+        pg.fill('#rgCap', '20')
+        pg.click('#rgJointGo'); wait_sel('#rgCheckBox')
+        check(pg.evaluate("RG.prev.info.cap_px") == 20 and '캡 20px' in pg.inner_text('#rigEditor'), '곡선 관절 미리보기: 캡 크기 20px')
+        shot('22b_rig_joint_curve.png')
+        pg.click('#rgApply')
+        pg.wait_for_function("rigParts().some(p => p.name === 'shin_r')")
+        check(rstate()['bones']['shin_r']['parent'] == 'thigh_r', '곡선 관절 적용: shin_r의 부모 = thigh_r')
+        pg.click('#rgJShape button[data-v=line]'); time.sleep(0.3)
+        # chain: two lines across the left twin tail
+        rig_select('tail_left'); pg.click('#rgTool button[data-v=chain]'); time.sleep(0.4)
+        b = rbox('tail_left')
+        for f in (0.35, 0.65):
+            y = b[1] + (b[3] - b[1]) * f
+            rig_click([(b[0] - 15, y), ((b[0] + b[2]) / 2, y + 8), (b[2] + 15, y)])
+            pg.click('#rgEndLine'); time.sleep(0.3)
+        check('끝낸 선 2개' in pg.inner_text('#rgPts') and pg.input_value('#rgCNames') == 'tail_left_root, tail_left_mid, tail_left_tip',
+              '체인 선 2개 → 조각 이름 3개 (부위 이름 + root/mid/tip)')
+        check(len(pg.query_selector_all('#rgWidths .rgOv')) == 2, '선마다 겹침·흐림 칸 2줄')
+        pg.fill('#rgWidths .rgOv >> nth=0', '0'); pg.fill('#rgWidths .rgOv >> nth=1', '30')
+        pg.click('#rgChainGo'); wait_sel('#rgCheckBox')
+        check(pg.evaluate("RG.prev.info.overlap_px") == [0, 30] and pg.evaluate("RG.prev.info.feather_px") == [8, 8], '체인 미리보기: 선마다 겹침 0px / 30px')
+        shot('23_rig_chain_preview.png')
+        pg.click('#rgApply')
+        pg.wait_for_function("rigParts().some(p => p.name === 'tail_left_mid')")  # the joint's message may still be shown
+        st_ = rstate()
+        tails = [p['name'] for p in st_['parts'] if p['name'].startswith('tail_left_')]
+        check(tails == ['tail_left_root', 'tail_left_mid', 'tail_left_tip'] and len(st_['wholes']) == 1, f'체인 적용: {tails} + 안 자른 한 장 보관')
+        # undo the chain, then cut it again (undo works)
+        rig_select('tail_left_mid')
+        pg.click('#rgUndo'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('되돌렸')")
+        check('tail_left' in [p['name'] for p in rstate()['parts']] and not rstate()['wholes'], '나누기 전으로: 체인 조각 → tail_left 한 장')
+        # touch up a piece: erase with the brush, bring it back from v1, redraw with (fake) AI, undo the touch-ups
+        rig_select('thigh_l'); pg.click('#rgTool button[data-v=touch]'); time.sleep(0.4)
+        pg.click('#rgView button[data-v=solo]'); time.sleep(0.3)
+
+        def rig_paint(x0, y0, x1, y1):
+            pg.evaluate("window.scrollTo(0, document.querySelector('#rgCanvas').getBoundingClientRect().top + scrollY - 10)")
+            time.sleep(0.3)
+            bx = pg.query_selector('#rgCanvas').bounding_box(); sc = bx['width'] / 1024
+            pg.mouse.move(bx['x'] + x0 * sc, bx['y'] + y0 * sc); pg.mouse.down()
+            for k in range(1, 11):
+                pg.mouse.move(bx['x'] + (x0 + (x1 - x0) * k / 10) * sc, bx['y'] + (y0 + (y1 - y0) * k / 10) * sc)
+            pg.mouse.up(); time.sleep(0.2)
+
+        b = rbox('thigh_l'); cy = (b[1] + b[3]) / 2
+        tl_file = [p for p in rstate()['parts'] if p['name'] == 'thigh_l'][0]['file']
+        rig_paint(b[0] - 5, cy, b[2] + 5, cy)
+        check(pg.evaluate("countPx(RG.mask)") > 100, '손질: 붓으로 칠함')
+        shot('24a_rig_touch.png', full=False)
+        pg.click('#rgErase'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('지웠어요')")
+        tp = [p for p in rstate()['parts'] if p['name'] == 'thigh_l'][0]
+        check(tp.get('untouched') == tl_file and tp['file'] != tl_file, '손질 지우기: 새 그림 + 손질 전 그림 보관')
+        pg.click('#rgTouch button[data-v=restore]'); time.sleep(0.3)
+        rig_paint(b[0] - 5, cy, b[2] + 5, cy)
+        pg.click('#rgRestore'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('되살렸어요')")
+        pg.click('#rgTouch button[data-v=ai]'); time.sleep(0.3)
+        rig_paint(b[0] + 5, cy, b[2] - 5, cy)
+        pg.click('#rgIpRun')
+        js = wait_jobs()
+        check(js[-1]['kind'] == 'rig_inpaint' and js[-1]['status'] == 'done', '조각 다시 그리기 작업 완료 (가짜)')
+        wait_sel('#rgIpCands .pick')
+        pg.click('#rgIpCands .pick >> nth=0'); time.sleep(0.6)
+        shot('24b_rig_touch_ai.png', full=False)
+        pg.click('#rgIpApply'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('후보를 적용')")
+        pg.click('#rgTouchReset'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('손질 전으로')")
+        tp = [p for p in rstate()['parts'] if p['name'] == 'thigh_l'][0]
+        check(tp['file'] == tl_file and 'untouched' not in tp, '손질 되돌리기: 처음 조각 그림으로')
+        # left / right on the eyes
+        eyes = [p['name'] for p in rstate()['parts'] if p['tag'] in ('eyelash', 'irides', 'eyewhite', 'eyebrow')]
+        rig_select(rstate()['parts'][0]['name']); pg.click('#rgTool button[data-v=lr]'); time.sleep(0.4)
+        check(len(pg.query_selector_all('#rgLrList input:checked')) == len(eyes), f'좌우 나누기: 눈 {len(eyes)}장이 미리 체크됨')
+        pg.click('#rgLrAuto'); pg.wait_for_function("document.querySelector('#rgLrX').textContent.startsWith('x =')")
+        shot('24_rig_lr.png', full=False)
+        pg.click('#rgLrGo'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('좌우로')")
+        nm_ = [p['name'] for p in rstate()['parts']]
+        check(all(f'{e}_l' in nm_ and f'{e}_r' in nm_ for e in eyes) and rstate()['eye_split'], f'눈 좌우 나눔 (x={rstate()["eye_split"]})')
+        # expressions: upload a picture the size of the original, make the parts (fake See-through + fake face_parts)
+        pg.click('#rgTool button[data-v=expr]'); time.sleep(0.4)
+        pg.fill('#exName', 'smile')
+        pg.set_input_files('#exFile', osp.join(data, 'sources', 'miku.png'))
+        pg.click('#exAdd'); wait_sel('#exTable tr[data-e=smile]')
+        check(pg.inner_text('#exTable tr[data-e=smile] td:nth-child(3)').startswith('1'), '표정 올리기: 윤곽 겹침 IoU 1.0')
+        pg.click('#exTable tr[data-e=smile] .exGen')
+        js = wait_jobs()
+        check(js[-1]['kind'] == 'rig_expr' and js[-1]['status'] == 'done', '표정 파츠 작업 완료 (See-through → face_parts, 가짜)')
+        check('--seed' in ' '.join(js[-1]['steps'][0]['cmd']) and 'face_parts' in ' '.join(js[-1]['steps'][1]['cmd']), '표정 작업: 같은 seed로 See-through 다음 face_parts')
+        wait_sel('#exTable tr[data-e=smile] .exView:not([disabled])')
+        pg.click('#exTable tr[data-e=smile] .exView'); time.sleep(1)
+        check(pg.evaluate("RG.expr") == 'smile', '표정 보기: 얼굴에 바꿔 끼움')
+        shot('25_rig_expr.png')
+        pg.click('#exTable tr[data-e=smile] input[type=checkbox] >> nth=2'); time.sleep(0.8)
+        check(rstate()['expr']['smile']['exclude'] == {'mouth': 'base'}, '안 씀 ✋: 입 → 기본 레이어')
+
+        # ---- 9. v2
+        pg.click('nav button[data-tab=v2]'); wait_sel('#v2Go')
+        pg.click('#v2Go')
+        js = wait_jobs(400)
+        check(js[-1]['kind'] == 'rig_build' and js[-1]['status'] == 'done', 'v2 확정 작업 완료')
+        wait_sel('#v2Result'); time.sleep(1)
+        v2d = osp.join(data, 'webui_projects', 'miku', 'final_v2')
+        rj = json.load(open(osp.join(v2d, 'rig.json'), encoding='utf-8'))
+        check(len(rj['layers_front_to_back']) == len(rstate()['parts']) and 'smile' in rj['slots']['face']['swap'], f"v2: 레이어 {len(rj['layers_front_to_back'])}장 + 표정 슬롯")
+        psd2 = PSDImage.open(osp.join(v2d, 'miku_v2.psd'))
+        check(psd2[0].name == 'variants (hidden)' and not psd2[0].visible and len(list(psd2)) == 1 + len(rj['layers_front_to_back']), 'v2 PSD: 기본 레이어 + 숨긴 variants 그룹')
+        check(osp.isfile(osp.join(v2d, 'miku_v2_stretchy.psd')) and osp.isfile(osp.join(v2d, 'sheet.png')), 'Stretchy PSD, 자세 시트')
+        dpx = json.load(open(osp.join(v2d, 'v2.json'), encoding='utf-8'))['v1_diff']['pixels_diff_gt24']
+        check(dpx < 3000, f'기본 자세가 v1과 거의 같음 (다른 픽셀 {dpx}px)')
+        check(len(pg.query_selector_all('#v2Poses tr')) >= 4 and pg.is_visible('#v2Sheet'), '시험 자세 표·시트 보임')
+        before = canvas_px('#poseCanvas')
+        img0 = pg.evaluate("document.querySelector('#poseCanvas').toDataURL()")
+        pg.click('#poseBend'); time.sleep(1)
+        img1 = pg.evaluate("document.querySelector('#poseCanvas').toDataURL()")
+        check(before > 1000 and img0 != img1 and pg.evaluate("S.pose.ang.shin_l") == 30, '자세 시험: 관절 +30° → 그림이 바뀜')
+        shot('26_v2.png')
+        pg.select_option('#poseExpr', 'smile'); time.sleep(0.5)
+        check(pg.evaluate("S.pose.expr") == 'smile', '자세 시험에서 표정 바꿔 끼우기')
+        sl = pg.query_selector('#poseSliders input[data-b=shin_l]')
+        check(sl.get_attribute('min') == '-180' and sl.get_attribute('max') == '180', '뼈 슬라이더 범위 -180°~+180°')
+        # drag the shin's pivot (red dot) 30px to the right on the page
+        pv0 = rstate()['bones']['shin_l']['pivot']
+        pg.evaluate("window.scrollTo(0, document.querySelector('#poseCanvas').getBoundingClientRect().top + scrollY - 10)"); time.sleep(0.3)
+        pt = pg.evaluate("(() => { const p = pivotAt('shin_l', boneMatrices(S.rig.state.bones, S.pose.ang)); return [p.x, p.y]; })()")
+        bx = pg.query_selector('#poseCanvas').bounding_box(); sc = bx['width'] / 1024
+        pg.mouse.move(bx['x'] + pt[0] * sc, bx['y'] + pt[1] * sc); pg.mouse.down()
+        for k in range(1, 7):
+            pg.mouse.move(bx['x'] + pt[0] * sc + 5 * k, bx['y'] + pt[1] * sc)
+        pg.mouse.up()
+        pg.wait_for_function("document.querySelector('#msg').textContent.includes('회전 중심을 옮겼어요')")
+        bn = rstate()['bones']['shin_l']
+        moved = ((bn['pivot'][0] - pv0[0]) ** 2 + (bn['pivot'][1] - pv0[1]) ** 2) ** 0.5
+        check(bn.get('pivot0') == pv0 and abs(moved - 30 / sc) < 3, f'회전 중심 끌어 옮기기: {pv0} → {bn["pivot"]} (화면 30px)')
+        check('shin_l' in pg.inner_text('#pivotStale') and pg.is_visible('#poseSaveNote'), '옮긴 뒤 "v2 다시 확정" 안내 + 저장·적용 범위 설명')
+        shot('26b_v2_pivot.png')
+        pg.click('#pivotReset'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('처음 위치로')")
+        check(rstate()['bones']['shin_l']['pivot'] == pv0 and 'pivot0' not in rstate()['bones']['shin_l'], '회전 중심 처음 위치로')
+        check(not pg.query_selector('#pivotStale'), '처음 위치로 돌리면 다시 확정 안내가 사라짐')
         pg.close()
 
         # ---- every tab at several zoom levels / window sizes
         for nm, w, hh, dsf in SIZES:
             p2 = br.new_page(viewport={'width': w, 'height': hh}, device_scale_factor=dsf)
-            p2.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
-            p2.on('pageerror', lambda e: errors.append(str(e)))
+            p2.on('console', on_console)
+            p2.on('pageerror', lambda e: (errors.append(str(e)), print(f'  page error ({nm}): {e!r}', flush=True)))
             p2.goto(base + '/#gen'); p2.wait_for_selector('#projSel option[value=miku]', state='attached')
             p2.select_option('#projSel', 'miku'); p2.wait_for_selector('#genTable table')
-            for tab in ('gen', 'pick', 'compare', 'color', 'touch', 'final'):
+            for tab in ('gen', 'pick', 'compare', 'color', 'touch', 'final', 'rig', 'v2'):
                 p2.click(f'nav button[data-tab={tab}]'); time.sleep(1.2)
                 p2.screenshot(path=osp.join(a.shots, f'size_{nm}_{tab}.png'))
                 if tab == 'touch':
                     r = p2.evaluate("(() => { const a = document.querySelector('.touchleft').getBoundingClientRect(), b = document.querySelector('#editor').getBoundingClientRect(); return [a.right, b.left, a.top, b.top, window.innerWidth]; })()")
                     over = p2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     check(r[1] >= r[0] - 1 and abs(r[3] - r[2]) < 5 and over <= 1, f'{nm}: 편집 창이 목록 옆, 가로 넘침 없음 ({over}px)')
+                if tab == 'rig':
+                    p2.wait_for_selector('#rigEditor')
+                    r = p2.evaluate("(() => { const a = document.querySelector('.touchleft').getBoundingClientRect(), b = document.querySelector('#rigEditor').getBoundingClientRect(); return [a.right, b.left, a.top, b.top]; })()")
+                    over = p2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                    check((r[1] >= r[0] - 1 and abs(r[3] - r[2]) < 5 or w < 700) and over <= 1, f'{nm}: 8단계 편집 창이 조각 목록 옆, 가로 넘침 없음 ({over}px)')
+                if tab == 'v2':
+                    p2.wait_for_selector('#poseCanvas')
+                    over = p2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                    check(over <= 1 and p2.evaluate("document.querySelector('#poseCanvas').getBoundingClientRect().width") > 200, f'{nm}: 9단계 가로 넘침 없음, 자세 그림 보임 ({over}px)')
             p2.close()
         br.close()
     srv.shutdown()

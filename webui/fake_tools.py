@@ -4,6 +4,7 @@
   fake_tools.py text_layers --image x.png --out dir --part a=... --part b=...   cut into vertical strips
   fake_tools.py amodal --target t.png --front f.png --out o.png ...   copy the target, paint covered part magenta
   fake_tools.py inpaint --image l.png --mask m.png --out o.png ...    copy the layer, paint the mask orange/blue
+  fake_tools.py face_parts --base b --expr e=dir --out o ...          eyes/mouth of the run, eyes cut at a column
 
 They make files shaped like the real tools' output; the content is NOT a real result.
 """
@@ -114,6 +115,36 @@ def inpaint(a):
     print(f'[fake inpaint] seed {a.seed}: painted {int(m.sum())}px -> {a.out}')
 
 
+def face_parts(a):
+    os.makedirs(a.out, exist_ok=True)
+    for spec in a.expr:
+        e, d = spec.split('=', 1)
+        if not osp.isdir(d):  # fake gen keeps the template's folder name, not the input picture's
+            run = osp.dirname(d)
+            d = osp.join(run, [f for f in os.listdir(run) if f.endswith('.psd') and not f.endswith('_depth.psd')][0][:-4])
+        od = osp.join(a.out, e)
+        os.makedirs(od, exist_ok=True)
+        n = 0
+        for t in ('eyelash', 'irides', 'eyewhite', 'eyebrow', 'mouth'):
+            f = osp.join(d, t + '.png')
+            if not osp.isfile(f):
+                continue
+            im = np.array(Image.open(f).convert('RGBA'))
+            if t == 'mouth':
+                Image.fromarray(im).save(osp.join(od, 'mouth.png'))
+            else:
+                x = a.eye_split or im.shape[1] // 2
+                l, r = im.copy(), im.copy()
+                l[:, x:] = 0
+                r[:, :x] = 0
+                Image.fromarray(l).save(osp.join(od, f'{t}_l.png'))
+                Image.fromarray(r).save(osp.join(od, f'{t}_r.png'))
+            n += 1
+        if not n:  # a run without face tags (the small test run): the face stands in for the mouth
+            shutil.copy(osp.join(d, 'face.png'), osp.join(od, 'mouth.png'))
+        print(f'[fake face_parts] {e}: {n} tags -> {od}')
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -141,8 +172,15 @@ def main():
     i.add_argument('--seed', type=int, default=0)
     for k in ('--prompt', '--negative'):
         i.add_argument(k)
+    f = sub.add_parser('face_parts')
+    f.add_argument('--base', required=True)
+    f.add_argument('--expr', action='append', default=[])
+    f.add_argument('--out', required=True)
+    f.add_argument('--eye_split', type=int, default=None)
+    for k in ('--char', '--effects'):
+        f.add_argument(k)
     a = ap.parse_args()
-    {'gen': gen, 'text_layers': text_layers, 'amodal': amodal, 'inpaint': inpaint}[a.cmd](a)
+    {'face_parts': face_parts, 'gen': gen, 'text_layers': text_layers, 'amodal': amodal, 'inpaint': inpaint}[a.cmd](a)
 
 
 if __name__ == '__main__':

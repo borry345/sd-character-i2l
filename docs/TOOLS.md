@@ -17,15 +17,15 @@
 | 나누기·그리기 | [text_layers.py](#text_layerspy) | 글로 부위를 지정해 레이어 나누기 (DINO + SAM2 + LaMa) | ✔ |
 | | [amodal_complete.py](#amodal_completepy) | 앞 레이어에 가려진 부분 그리기 (SDXL) | ✔ |
 | | [mask_inpaint.py](#mask_inpaintpy) | 마스크 영역만 다시 그리기 (SDXL) | ✔ |
-| 리깅 분리 | [split_joint.py](#split_jointpy) | 레이어를 관절(무릎·팔꿈치)에서 두 조각 + 관절 외곽선으로 | |
-| | [split_chain.py](#split_chainpy) | 긴 부위(트윈테일)를 사람이 그은 선(V자·곡선)으로 여러 조각 체인으로 | |
+| 리깅 분리 | [split_joint.py](#split_jointpy) | 레이어를 관절(무릎·팔꿈치)에서 직선 또는 곡선으로 두 조각 + 관절 외곽선으로 | |
+| | [split_chain.py](#split_chainpy) | 긴 부위(머리카락·꼬리·리본 등)를 사람이 그은 선(V자·곡선)으로 여러 조각 체인으로 | |
 | | [face_parts.py](#face_partspy) | 표정 편집본 실행 결과에서 눈(좌·우)·입·홍조·땀·눈물 파츠 만들기 | |
 | | [sleeve_cloth.py](#sleeve_clothpy) | 소매 레이어에서 천만 남기기, 위·아래 끝 외곽선 두께를 옆과 같게 | |
 | | [line_cut.py](#line_cutpy) | 사람이 그은 빨강·노랑 선을 벽으로 레이어 자르기 | |
 | | `split_hand.py` | 소매에서 손 떼기 (예전 방식, 지금은 맨팔 그림 + `sleeve_cloth.py --edge`를 씀) | |
-| 페이지 | `webui/server.py` (`tools\webui.ps1`) | 1~7단계를 브라우저에서: seed 생성·고르기·원본 비교·색 방식·손질·확정 (사용 안내 [WEBUI_GUIDE.md](WEBUI_GUIDE.md), 기능 표 [WEBUI.md](WEBUI.md)) | (작업에 따라) |
+| 페이지 | `webui/server.py` (`tools\webui.ps1`) | 1~9단계를 브라우저에서: seed 생성·고르기·원본 비교·색 방식·손질·확정·리깅용 나누기·v2 확정 (사용 안내 [WEBUI_GUIDE.md](WEBUI_GUIDE.md), 기능 표 [WEBUI.md](WEBUI.md)) | (작업에 따라) |
 | | `webui/jobstore.py` | 페이지 작업 기록(파일)과 작업 실행기. `-JobMode detached`면 서버와 따로 돌아요 ([WEBUI_SERVER.md](WEBUI_SERVER.md)) | |
-| | `make_shortcut.ps1` | 페이지를 켜는 바탕화면·시작 메뉴 바로가기 (`-JobMode`, `-Port`, `-Remove`) | |
+| | `make_shortcut.ps1` | 페이지를 켜는 바탕화면·시작 메뉴·프로젝트 폴더 바로가기 (`-Where Desktop|StartMenu|Both|Project`, `-JobMode`, `-Port`, `-Remove`) | |
 | 설치 | `install.ps1`, `install.sh` | [INSTALL.md](INSTALL.md)의 단계를 차례로 (이미 된 단계는 건너뜀, `-DryRun`, `-Shortcut`) | |
 | 공통 | [layer_common.py](#layer_commonpy) | 여러 도구가 같이 쓰는 함수 (입·코 색 `rgb_from_src`, 투명 픽셀 색 `bleed`) | |
 | 조립·확인 | [assemble_layers.py](#assemble_layerspy) | 원래 크기로 되돌리고 원본 픽셀로 PSD | |
@@ -286,10 +286,12 @@ SDXL 인페인팅으로 마스크(흰색)만 다시 그려요. 8GB에 맞추려�
 | 인자 | 기본값 | 뜻 |
 |---|---|---|
 | `--cut x0,y0,x1,y1` | 없음 | 자르는 선 (사람이 그은 빨간 선 좌표). 선 연장선으로 자름 |
+| `--line x0,y0,x1,y1,x2,y2,...` | 없음 | 곡선으로 자르기 (점 여러 개를 이은 선, `--cut`보다 먼저). 선이 지나는 부분만 잘라요: 선이 안 지나는 다른 덩어리(예: 같은 레이어의 다른 다리)는 통째로 가까운 조각에. 회전 중심 = 선이 조각에 들어가고 나오는 두 점의 가운데, 캡은 직선과 같은 원 |
+| `--first_side x,y` | 위 끝 | 이 점에 가까운 쪽이 첫 조각 (`--cut`·`--line`과 함께) |
 | `--at t` | 0.5 | `--cut`이 없을 때: 긴 축의 t 위치(0 위 끝, 1 아래 끝)에서 축에 수직으로 |
 | `--names a,b` | `upper,lower` | 위 조각, 아래 조각 이름 |
 | `--front` | `second` | 앞에 그릴 조각 (기본: 아래 조각 = 종아리·하박) |
-| `--cap` | 폭/2 | 관절 캡 반지름 |
+| `--cap` | 폭/2 | 관절 캡 반지름 (px). 크면 굽혀도 틈이 덜 생기지만 겹친 자국이 커져요 |
 | `--line_px` | 4 | 관절 외곽선 두께 (miku 원본 외곽선이 4~5px로 보여서) |
 | `--pivot x,y` | 선 가운데 | 회전 중심을 직접 지정 (소매와 맨팔이 같은 팔꿈치를 쓰게) |
 
@@ -330,7 +332,7 @@ SDXL 인페인팅으로 마스크(흰색)만 다시 그려요. 8GB에 맞추려�
 - `bleed(layer)`: 완전히 투명한 픽셀에 가장 가까운 보이는 픽셀의 색을 넣어요(알파는 그대로). 투명 픽셀이 검정이면 엔진이 조각을 돌리거나 늘릴 때 가장자리가 어두워지거나(bilinear) 하얗게 튀어요(bicubic). **리그 조각을 저장하는 도구는 모두 이걸 써요** (`split_joint.py`, `split_chain.py`).
 
 ## split_chain.py
-트윈테일처럼 긴 부위를 사람이 그은 빨간 선으로 여러 조각 체인으로 나눠요. 선 모양은 자유(V자·곡선)이고, 선 끝이 외곽선에 못 미치면 끝 방향으로 이어 그어요.
+머리카락·꼬리·리본·소매·치마 자락처럼 긴 부위를 사람이 그은 빨간 선으로 여러 조각 체인으로 나눠요. 선 모양은 자유(V자·곡선)이고, 선 끝이 외곽선에 못 미치면 끝 방향으로 이어 그어요.
 ```powershell
 & $PY tools\split_chain.py --layer 14_tail_left.png --lined lined_tail_left.png --out_dir tails\left `
   --names tail_left_root,tail_left_mid,tail_left_tip
@@ -340,8 +342,8 @@ SDXL 인페인팅으로 마스크(흰색)만 다시 그려요. 8GB에 맞추려�
 | `--lined` | | 같은 크기 사본에 빨간 선을 그은 그림 (선 하나 = 자르는 곳 하나) |
 | `--names` | `piece0,...` | 위에서 아래 순서 이름 |
 | `--front` | `top` | 위 조각이 앞 (뿌리 > 중간 > 끝). `bottom`이면 반대 |
-| `--overlap` | 14 | 뒤 조각이 선 너머로 더 갖는 원본 픽셀 (굽힐 때 바깥쪽 틈 메움, 곧게 두면 가려짐). 14는 miku 트윈테일을 관절마다 ±20°까지 굽혀도 틈이 안 보인 값 |
-| `--feather` | 8 | 앞 조각이 선 너머로 서서히 사라지는 폭. 굽힐 때 이음매·외곽선 턱이 부드러워짐 (0 = 딱 자름). 8은 아래 비교 그림(0과 8)으로 정한 값이고 다른 값은 비교하지 않았어요 |
+| `--overlap` | 14 | 숫자 하나(모든 선) 또는 선마다 하나씩 위에서 아래 순서(`14,24`). 뒤 조각이 선 너머로 더 갖는 원본 픽셀 (굽힐 때 바깥쪽 틈 메움, 곧게 두면 가려짐). 14는 miku 트윈테일을 관절마다 ±20°까지 굽혀도 틈이 안 보인 값 |
+| `--feather` | 8 | 숫자 하나 또는 선마다 하나씩. 앞 조각이 선 너머로 서서히 사라지는 폭. 굽힐 때 이음매·외곽선 턱이 부드러워짐 (0 = 딱 자름). 8은 아래 비교 그림(0과 8)으로 정한 값이고 다른 값은 비교하지 않았어요 |
 
 관절 기준점은 선 양 끝(외곽선과 만나는 점)의 가운데예요. 출력: 조각 PNG, `chain.json`(기준점·순서), `chain_check.png`(곧게, ±10°·±20°씩).
 

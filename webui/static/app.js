@@ -1,4 +1,4 @@
-// sd-character-i2l work page: steps 1-7. Plain JS, no build step.
+// sd-character-i2l work page: steps 1-9. Plain JS, no build step.
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -120,7 +120,7 @@ async function refreshLists() {
   $('#projSel').replaceChildren(h('option', { value: '' }, '(고르기)'), ...r.projects.map(p => h('option', { value: p, selected: p === S.name }, p)));
 }
 async function openProject(name) {
-  S.name = name; S.built = {}; S.results = {}; S.cur = null; S.focus = null; S.jobsInit = false; S.sel = new Set(); S.plan = null;
+  S.name = name; S.built = {}; S.results = {}; S.rig = null; S.rcur = null; S.cur = null; S.focus = null; S.jobsInit = false; S.sel = new Set(); S.plan = null;
   if (!name) { $('#main').innerHTML = '<p class="muted">프로젝트를 고르세요.</p>'; return; }
   localStorage.setItem('i2l_project', name);
   S.proj = null;  // do not leave the previous project on screen while this one loads (seed info can take seconds)
@@ -257,9 +257,10 @@ async function pollOnce() {
 const stLabel = s => ({ notstarted: '시작 안 함 (작업이 멈춤)', queued: '대기', running: '실행 중', done: '완료', failed: '실패', cancelled: '멈춤', skipped: '건너뜀', none: '없음', interrupted: '중단됨' }[s] || s);
 async function onJobDone(j) {
   if (j.kind === 'generate') { await reloadProject(); if (!S.proj.slots.length && doneRuns().length) { S.proj = await api('/api/init_slots', { name: S.name }); } await refreshBuilt(); }
+  if (['rig_expr', 'rig_build'].includes(j.kind) || (j.kind === 'mix' && j.meta.kind === 'final')) S.rig = null;  // steps 8-9 read their state again
   if (j.status === 'done' && j.result) {
     if (j.kind === 'mix') S.results[j.meta.kind] = j.result;
-    if (['split', 'amodal', 'inpaint'].includes(j.kind)) S.results[j.kind + ':' + j.meta.id] = j.result;
+    if (['split', 'amodal', 'inpaint', 'rig_inpaint'].includes(j.kind)) S.results[j.kind + ':' + j.meta.id] = j.result;
   }
   if (j.status === 'done') msg(`끝남: ${j.title}`, true); else if (j.status === 'failed') msg(`실패: ${j.title} — ${j.error || ''} (아래 로그 참고)`);
   else if (j.status === 'interrupted') msg(`중단됨: ${j.title} — ${j.error || ''}`);
@@ -275,7 +276,7 @@ function render() {
   const keep = { win: [window.scrollX, window.scrollY] };
   for (const el of $$('.keepscroll, .vscroll')) if (el.id) keep[el.id] = [el.scrollLeft, el.scrollTop];
   const m = $('#main'); m.replaceChildren();
-  ({ gen: renderGen, pick: renderPick, compare: renderCompare, color: renderColor, touch: renderTouch, final: renderFinal })[S.tab](m);
+  ({ gen: renderGen, pick: renderPick, compare: renderCompare, color: renderColor, touch: renderTouch, final: renderFinal, rig: renderRig, v2: renderV2 })[S.tab](m);
   window.scrollTo(...keep.win);
   requestAnimationFrame(() => { for (const [id, v] of Object.entries(keep)) { const el = id !== 'win' && document.getElementById(id); if (el) { el.scrollLeft = v[0]; el.scrollTop = v[1]; } } });
 }

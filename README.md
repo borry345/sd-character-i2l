@@ -70,7 +70,7 @@ v2를 만들면서 새로 그린 곳은 맨팔·손과 바꿔 끼우는 파츠�
 | [docs/HISTORY.md](docs/HISTORY.md) | 작업 기록 (시간순) |
 
 ## 빠른 시작
-**설치 스크립트:** `tools\install.ps1` (Windows) / `tools/install.sh` (Linux·WSL)가 아래 설치 문서의 단계를 차례로 해요. **작업 페이지:** 설치 뒤 `& tools\webui.ps1`로 1~7단계를 브라우저에서 할 수 있어요 (쓰는 법: [docs/WEBUI_GUIDE.md](docs/WEBUI_GUIDE.md), 자세한 표: [docs/WEBUI.md](docs/WEBUI.md)).
+**설치 스크립트:** `tools\install.ps1` (Windows) / `tools/install.sh` (Linux·WSL)가 아래 설치 문서의 단계를 차례로 해요. **작업 페이지:** 설치 뒤 `& tools\webui.ps1`로 1~9단계(8·9단계: 리깅용 나누기·v2 확정)를 브라우저에서 할 수 있어요 (쓰는 법: [docs/WEBUI_GUIDE.md](docs/WEBUI_GUIDE.md), 자세한 표: [docs/WEBUI.md](docs/WEBUI.md)).
 
 설치는 [docs/INSTALL.md](docs/INSTALL.md)를 따라 하세요. 설치가 끝나면 폴더가 이렇게 돼요.
 ```

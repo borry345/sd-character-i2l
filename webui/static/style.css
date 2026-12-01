@@ -138,6 +138,18 @@ ol.steps { padding-left: 20px; margin: 4px 0; color: #333; }
   .touchleft .ordscroll { max-height: 40vh; }
 }
 
+/* steps 8-9: split for rigging, pose test */
+td.warnc { background: #fee2e2; color: #991b1b; font-weight: bold; }
+#rgLrList { max-height: 150px; overflow: auto; }
+#exTable td { vertical-align: top; }
+#exTable button { white-space: nowrap; }
+.posegrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 12px; align-items: start; }
+.posesl { max-height: 70vh; overflow: auto; }
+.posesl .slider { display: grid; grid-template-columns: minmax(0, 1fr) 120px 44px; gap: 4px; margin: 2px 0; }
+.posesl .bn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.posesl .deg { font-size: 12px; text-align: right; }
+@media (max-width: 1100px) { .posegrid { grid-template-columns: minmax(0, 1fr); } }
+
 /* long layer names (e.g. a pasted path) must not stretch the tables */
 a.nm { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .nmh { overflow-wrap: anywhere; }

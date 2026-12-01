@@ -17,3 +17,5 @@ result/*
 !result/.gitkeep
 webui_projects/
 CLAUDE.local.md
+# 바로가기 (tools\make_shortcut.ps1 -Where Project): 이 PC의 경로가 들어 있어요
+*.lnk

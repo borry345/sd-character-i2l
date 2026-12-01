@@ -9,7 +9,7 @@ for a rig where each piece swings around the top of the cut above it.
   - Pieces are numbered from the top. --front top (default): the upper piece is drawn in front (root over
     mid over tip); --front bottom the other way.
   - The BACK piece of each cut also keeps the front piece's original pixels within --overlap px of the
-    line (hidden behind the front piece when straight). Swung, it fills the gap that would open on the
+    line (one number for every line, or one per line top to bottom: --overlap 14,24) (hidden behind the front piece when straight). Swung, it fills the gap that would open on the
     outer side of the bend.
   - Pivot of each cut = middle of the line's two ends (where it meets the outline); the lower piece and
     everything below turn around it.
@@ -72,13 +72,15 @@ def main():
     ap.add_argument('--out_dir', required=True)
     ap.add_argument('--names', default=None, help='comma separated, top to bottom (default piece0,piece1,...)')
     ap.add_argument('--front', choices=['top', 'bottom'], default='top')
-    ap.add_argument('--overlap', type=int, default=14)
-    ap.add_argument('--feather', type=int, default=8, help='front piece fades out over N px past the cut (0 = hard cut)')
+    ap.add_argument('--overlap', default='14', help='px, one number or one per line (top to bottom), e.g. 14,20')
+    ap.add_argument('--feather', default='8',
+                    help='front piece fades out over N px past the cut (0 = hard cut); one number or one per line')
     a = ap.parse_args()
     org = np.asarray(Image.open(a.layer).convert('RGBA'))
     lined = np.asarray(Image.open(a.lined).convert('RGBA'))
     alpha = org[..., 3] > 16
     lines = red_lines(lined, org)
+    overlaps, feathers = per_line(a.overlap, len(lines), '--overlap'), per_line(a.feather, len(lines), '--feather')
     walls = np.zeros_like(alpha)
     pivots = []
     for ln in lines:
@@ -113,15 +115,16 @@ def main():
         front, back = (up, lo) if a.front == 'top' else (lo, up)
         fm = alpha & (lab == front)
         d = distance_transform_edt(~(alpha & (lab == back)))
-        add = fm & (d <= a.overlap)
+        add = fm & (d <= overlaps[c])
         pieces[back][add] = org[add]
-        if a.feather > 0:
+        fe = feathers[c]
+        if fe > 0:
             # front piece fades out over --feather px past the cut (over the back piece's own pixels, so it looks
             # the same straight); swung, the seam and the outline step blend instead of a hard edge
             bm = alpha & (lab == back)
             df = distance_transform_edt(~fm)
-            fade = bm & (df <= a.feather)
-            w = np.clip(1 - (df - 0.5) / a.feather, 0, 1)
+            fade = bm & (df <= fe)
+            w = np.clip(1 - (df - 0.5) / fe, 0, 1)
             pieces[front][fade, :3] = org[fade, :3]
             pieces[front][fade, 3] = (org[fade, 3] * w[fade]).astype(np.uint8)
     for k, nm in enumerate(names):
@@ -129,7 +132,7 @@ def main():
         Image.fromarray(pieces[k]).save(os.path.join(a.out_dir, nm + '.png'))
     draw_order = names if a.front == 'top' else names[::-1]
     info = {'layer': os.path.basename(a.layer), 'lined': os.path.basename(a.lined), 'names_top_to_bottom': names,
-            'order_front_to_back': draw_order, 'overlap_px': a.overlap,
+            'order_front_to_back': draw_order, 'overlap_px': overlaps, 'feather_px': feathers,
             'joints': [{'parent': names[c], 'child': names[c + 1], 'pivot': [round(v, 1) for v in pivots[c]]}
                        for c in range(len(lines))],
             'pieces_px': {nm: int((pieces[k][..., 3] > 16).sum()) for k, nm in enumerate(names)},
@@ -137,6 +140,15 @@ def main():
     json.dump(info, open(os.path.join(a.out_dir, 'chain.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print(json.dumps(info, ensure_ascii=False))
     check(a.out_dir, org, pieces, names, pivots, a.front == 'top', lines)
+
+
+def per_line(spec, n, what):
+    v = [int(float(x)) for x in str(spec).split(',') if x.strip()]
+    if len(v) == 1:
+        v = v * n
+    if len(v) != n or any(x < 0 for x in v):
+        raise SystemExit(f'{what}: one number or {n} numbers (one per line), 0 or more')
+    return v
 
 
 def pose(pieces, pivots, angles, top_front=True):

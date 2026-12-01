@@ -270,9 +270,21 @@ def next_queued():
     best = None
     for f in glob.glob(osp.join(projects_root(), '*', 'webui', 'jobs', '*.json')):
         j = read_json(f)
-        if j and j['status'] == 'queued' and (best is None or j['created'] < best[1]['created']):
+        if j and j['status'] == 'queued' and not osp.exists(f[:-5] + '.claim') and (
+                best is None or j['created'] < best[1]['created']):
             best = (f, j)
     return best
+
+
+def claim(f):
+    """Take a queued job for this runner. Two runners can be alive for a moment (both checked .runner.json
+    before either wrote it, e.g. a slow start under load): without this they ran the same job twice at once and
+    clobbered each other's files (seen in the tests, 2026-12-01). Creating the .claim file is atomic."""
+    try:
+        os.close(os.open(f[:-5] + '.claim', os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        return True
+    except FileExistsError:
+        return False
 
 
 def run_status_done(run_dir):
@@ -366,6 +378,11 @@ def run_queue(stop_when_empty=True, wake=None):
         while True:
             nx = next_queued()
             if nx:
+                if not claim(nx[0]):
+                    continue  # another runner took it
+                nx = (nx[0], read_json(nx[0]) or nx[1])  # as it is now (it may have been cancelled meanwhile)
+                if nx[1]['status'] != 'queued':
+                    continue
                 print(f"[runner] {nx[1]['project']}: {nx[1]['title']}", flush=True)
                 run_job(nx[0], nx[1], me, hidden=stop_when_empty)
                 continue

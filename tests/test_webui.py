@@ -883,3 +883,281 @@ def test_copy_from_src_puts_back_the_original_pixels(app):
     assert core.find_slot(p, s['id'])['png'].startswith('webui/applied/')
     with pytest.raises(core.UserError):
         core.copy_from_src(p, s['id'], _png_bytes((0, 0, 30, 30)))  # no layer there
+
+
+# ------------------------------------------------------------------ steps 8-9: split for rigging, v2 (webui/rig.py)
+import rig  # noqa: E402
+
+
+def final_v1(app):
+    p = pick_all(generated(app))
+    j = app.jobs.wait(app.mix('char', 'final')['id'], 180)
+    assert j['status'] == 'done', open(j['log'], encoding='utf-8').read()
+    return p
+
+
+def by_name(st, nm):
+    return next(x for x in st['parts'] if x['name'] == nm)
+
+
+def test_rig_needs_final_v1(app):
+    pick_all(generated(app))
+    with pytest.raises(core.UserError, match='7단계'):
+        rig.init_state('char')
+    assert app.api('GET', '/api/rig', {'name': ['char']}, None)['has_v1'] is False
+
+
+def test_rig_joint_chain_lr_undo(app, data):
+    final_v1(app)
+    st = rig.init_state('char')
+    v1 = rig.v1_layers('char')
+    assert [x['name'] for x in st['parts']] == [x['name'] for x in v1]
+    assert by_name(st, 'face')['bone'] == 'head' and by_name(st, 'legwear')['bone'] == 'body'
+    hp = st['bones']['head']['pivot']
+    assert abs(hp[0] - 129.5) <= 1 and hp[1] == 139  # bottom middle of the face blob (x 80..180, y ..140)
+    # joint: a line across the left leg (x 90..125); the upper side is the thigh
+    leg = by_name(st, 'legwear')['id']
+    r = rig.joint_preview('char', leg, [80, 200, 130, 200], ['thigh', 'shin'])
+    assert r['names'] == ['shin', 'thigh', 'shin_joint_line'] and r['sent'] == ['thigh', 'shin'] and r['check']
+    st = rig.apply_preview('char', leg, ['thigh_l', 'shin_l'])
+    names = [x['name'] for x in st['parts']]
+    i = names.index('shin_l')
+    assert names[i:i + 3] == ['shin_l', 'thigh_l', 'shin_l_joint_line'] and 'legwear' not in names
+    b = st['bones']
+    assert b['shin_l']['parent'] == 'thigh_l' and b['thigh_l']['parent'] == 'body' and b['shin_l']['kind'] == 'joint'
+    assert abs(b['shin_l']['pivot'][1] - 200) <= 1
+    assert by_name(st, 'shin_l_joint_line')['bone'] == 'shin_l'
+    # cutting the shin again (an ankle / wrist, no cap) keeps the shin bone and adds one under it
+    shin = by_name(st, 'shin_l')['id']
+    rig.joint_preview('char', shin, [80, 230, 130, 230], ['shin2', 'foot'], cap=False)
+    st = rig.apply_preview('char', shin)
+    assert st['bones']['foot']['parent'] == 'shin_l' and st['bones']['foot']['kind'] == 'wrist'
+    assert by_name(st, 'shin2')['bone'] == 'shin_l' and 'shin2_joint_line' not in [x['name'] for x in st['parts']]
+    # left/right: back hair is two blobs (x 20..60, 200..240)
+    bh = by_name(st, 'back hair')['id']
+    assert 60 <= rig.lr_suggest('char', [bh]) <= 200
+    st = rig.lr_apply('char', [bh], 128)
+    assert by_name(st, 'back hair_l')['side'] == 'l' and by_name(st, 'back hair_r')['bone'] == 'head'
+    # chain on the left tail: 2 lines -> 3 pieces, each turning around the line above it
+    tl = by_name(st, 'back hair_l')['id']
+    with pytest.raises(core.UserError, match='이름 3개'):
+        rig.chain_preview('char', tl, [[[10, 90], [70, 90]], [[10, 160], [70, 160]]], ['a', 'b'])
+    r = rig.chain_preview('char', tl, [[[10, 90], [70, 90]], [[10, 160], [70, 160]]], ['tail_root', 'tail_mid', 'tail_tip'])
+    assert r['names'] == ['tail_root', 'tail_mid', 'tail_tip']
+    st = rig.apply_preview('char', tl)
+    b = st['bones']
+    assert b['tail_mid']['parent'] == 'tail_root' and b['tail_tip']['parent'] == 'tail_mid' and b['tail_root']['parent'] == 'head'
+    assert abs(b['tail_mid']['pivot'][1] - 90) <= 2 and len(st['wholes']) == 1
+    # undo: the left/right split cannot go back while its left piece is cut into a chain
+    with pytest.raises(core.UserError, match='먼저'):
+        rig.undo('char', by_name(st, 'back hair_r')['id'])
+    st = rig.undo('char', by_name(st, 'tail_mid')['id'])
+    assert 'back hair_l' in [x['name'] for x in st['parts']] and 'tail_mid' not in st['bones'] and not st['wholes']
+    st = rig.undo('char', by_name(st, 'back hair_r')['id'])
+    assert 'back hair' in [x['name'] for x in st['parts']]
+    # the thigh cannot go back while the shin is cut again
+    with pytest.raises(core.UserError, match='먼저'):
+        rig.undo('char', by_name(st, 'thigh_l')['id'])
+    st = rig.undo('char', by_name(st, 'foot')['id'])
+    st = rig.undo('char', by_name(st, 'thigh_l')['id'])
+    assert [x['name'] for x in st['parts']] == [x['name'] for x in v1] and set(st['bones']) == {'body', 'head'}
+
+
+def test_rig_bad_cut_lines(app):
+    final_v1(app)
+    st = rig.init_state('char')
+    leg = by_name(st, 'legwear')['id']
+    with pytest.raises(core.UserError, match='지나가지 않아요'):
+        rig.joint_preview('char', leg, [0, 10, 40, 10], ['a', 'b'])  # above the legs
+    with pytest.raises(core.UserError, match='선을 그어'):
+        rig.joint_preview('char', leg, [100, 100, 101, 100], ['a', 'b'])
+    with pytest.raises(core.UserError, match='먼저 미리보기'):
+        rig.apply_preview('char', leg)
+
+
+def test_pose_math_turns_around_the_pivot():
+    bones = {'body': {'parent': None, 'pivot': [0, 0]}, 'arm': {'parent': 'body', 'pivot': [100, 100]},
+             'hand': {'parent': 'arm', 'pivot': [150, 100]}}
+    M = rig.world(bones, {'arm': 90})
+    p = M['hand'] @ np.array([150, 100, 1.0])
+    assert np.allclose(p[:2], [100, 50], atol=1e-6)  # +90 = counter-clockwise on screen: right of the pivot goes up
+    im = np.zeros((W, W, 4), np.uint8)
+    im[98:103, 148:153] = 255
+    out = rig.render([(im, 'hand', False)], bones, {'arm': 90}, (W, W))
+    ys, xs = np.nonzero(out[..., 3] > 128)
+    assert abs(xs.mean() - 100) < 1 and abs(ys.mean() - 50) < 1
+
+
+def test_rig_expressions_and_v2(app, data):
+    final_v1(app)
+    rig.init_state('char')
+    src = (data / 'sources' / 'char.png').read_bytes()
+    with pytest.raises(core.UserError, match='영문'):
+        rig.expr_add('char', '웃음', src)
+    buf = __import__('io').BytesIO()
+    Image.new('RGBA', (100, 100)).save(buf, 'PNG')
+    with pytest.raises(core.UserError, match='크기가 달라요'):
+        rig.expr_add('char', 'smile', buf.getvalue())
+    st = rig.expr_add('char', 'smile', src)
+    assert st['expr']['smile']['iou'] == 1.0
+    j = app.api('POST', '/api/rig/expr_gen', {}, {'name': 'char', 'expr': 'smile', 'seed': 0})
+    j = app.jobs.wait(j['id'], 120)
+    assert j['status'] == 'done', open(j['log'], encoding='utf-8').read()
+    v = app.api('GET', '/api/rig', {'name': ['char']}, None)
+    assert list(v['expr']['smile']['parts']) == ['mouth'] and v['expr']['smile']['set']['mouth']
+    # 안 씀: the mouth group then borrows the default mouth layer (the small test v1 has none: the set is empty)
+    v = app.api('POST', '/api/rig/expr_exclude', {}, {'name': 'char', 'expr': 'smile', 'group': 'mouth', 'base': True})
+    assert v['expr']['smile']['set'] == {} and v['state']['expr']['smile']['exclude'] == {'mouth': 'base'}
+    app.api('POST', '/api/rig/expr_exclude', {}, {'name': 'char', 'expr': 'smile', 'group': 'mouth', 'base': False})
+    # a joint, then v2
+    st = rig.load_state('char')
+    leg = by_name(st, 'legwear')['id']
+    rig.joint_preview('char', leg, [80, 200, 130, 200], ['thigh', 'shin'])
+    rig.apply_preview('char', leg)
+    j = app.jobs.wait(app.api('POST', '/api/rig/build', {}, {'name': 'char'})['id'], 300)
+    assert j['status'] == 'done', open(j['log'], encoding='utf-8').read()
+    out = data / 'webui_projects' / 'char' / 'final_v2'
+    rj = json.load(open(out / 'rig.json', encoding='utf-8'))
+    assert [L['name'] for L in rj['layers_front_to_back']] == [x['name'] for x in rig.load_state('char')['parts']]
+    assert rj['slots']['face']['swap']['smile'] == {'mouth': 'variants/expressions/smile/mouth.png'}
+    assert rj['bones']['shin']['parent'] == 'thigh' and (out / 'variants' / 'expressions' / 'smile' / 'mouth.png').is_file()
+    from psd_tools import PSDImage
+    psd = PSDImage.open(out / 'char_v2.psd')
+    tops = [L.name for L in psd]
+    assert tops[0] == 'variants (hidden)' and not psd[0].visible and len(tops) == 1 + len(rj['layers_front_to_back'])
+    sp = PSDImage.open(out / 'char_v2_stretchy.psd')
+    assert all(L.width < W or L.height < W for L in sp)  # cropped to the pixels (Stretchy reads the bounds)
+    s = json.load(open(out / 'v2.json', encoding='utf-8'))
+    assert s['v1_diff']['pixels_diff_gt24'] < 200 and (out / 'sheet.png').is_file() and s['poses'][0]['gap_px'] == 0
+    v = app.api('GET', '/api/rig', {'name': ['char']}, None)
+    assert v['v2']['psd'].startswith('/file?') and v['v2']['layers'] == len(rj['layers_front_to_back'])
+
+
+def test_rig_order_rename_hide(app):
+    final_v1(app)
+    st = rig.init_state('char')
+    ids = [x['id'] for x in st['parts']]
+    v = app.api('POST', '/api/rig/order', {}, {'name': 'char', 'ids': ids[::-1]})
+    assert [x['id'] for x in v['state']['parts']] == ids[::-1]
+    with pytest.raises(core.UserError):
+        app.api('POST', '/api/rig/order', {}, {'name': 'char', 'ids': ids[1:]})
+    face = by_name(st, 'face')['id']
+    v = app.api('POST', '/api/rig/part', {}, {'name': 'char', 'id': face, 'rename': 'legwear', 'hidden': True})
+    p = [x for x in v['state']['parts'] if x['id'] == face][0]
+    assert p['hidden'] and p['name'] == 'legwear_2'  # names stay unique (PSD layers, files)
+    with pytest.raises(core.UserError):
+        app.api('POST', '/api/rig/part', {}, {'name': 'char', 'id': '../x', 'hidden': True})
+
+
+def _piece(r, nm):
+    return np.array(Image.open(osp.join(core.data_root(), r['files'][r['names'].index(nm)])).convert('RGBA'))[..., 3]
+
+
+def test_rig_curved_joint_and_cap_size(app):
+    final_v1(app)
+    st = rig.init_state('char')
+    leg = by_name(st, 'legwear')['id']
+    org = rig.load_rgba(rig.pabs('char', by_name(st, 'legwear')['file']))[..., 3]
+    # a V across the left leg (x 90..125): y 190 at the sides, 215 in the middle. No cap: the pieces add up exactly
+    r = rig.joint_preview('char', leg, None, ['thigh', 'shin'], cap=False, line=[[80, 190], [107, 215], [132, 190]])
+    th, sh = _piece(r, 'thigh'), _piece(r, 'shin')
+    assert th[205, 107] > 0 and sh[205, 107] == 0  # below a straight line at 200, but above the V: thigh
+    assert sh[210, 95] > 0 and th[210, 95] == 0 and sh[225, 107] > 0
+    assert ((th > 16) & (sh > 16)).sum() == 0 and ((th > 16) | (sh > 16)).sum() == (org > 16).sum()
+    assert th[200, 150] > 0 or sh[200, 150] > 0  # the other leg (not crossed) goes to the nearest piece, whole
+    assert (th[160:250, 135:170] > 16).all() or (sh[160:250, 135:170] > 16).all()
+    st = rig.apply_preview('char', leg)
+    assert 190 <= st['bones']['shin']['pivot'][1] <= 215 and st['bones']['shin']['parent'] == 'thigh'
+    st = rig.undo('char', by_name(st, 'shin')['id'])
+    leg = by_name(st, 'legwear')['id']
+    # two points sent as a "curve" = a straight cut; the cap radius can be set (default: half the width)
+    r = rig.joint_preview('char', leg, None, ['thigh', 'shin'], line=[[80, 200], [130, 200]])
+    assert abs(r['info']['cap_px'] - r['info']['width_px'] / 2) <= 1
+    r = rig.joint_preview('char', leg, [80, 200, 130, 200], ['thigh', 'shin'], cap_px=6)
+    assert r['info']['cap_px'] == 6
+    for bad in (0, 401, 'abc'):
+        with pytest.raises(core.UserError, match='캡'):
+            rig.joint_preview('char', leg, [80, 200, 130, 200], ['thigh', 'shin'], cap_px=bad)
+    with pytest.raises(core.UserError, match='지나가지 않아요'):  # a curve beside the part
+        rig.joint_preview('char', leg, None, ['a', 'b'], line=[[0, 10], [20, 12], [40, 10]])
+    # through the page: the curve and the cap size go to the tool
+    v = app.api('POST', '/api/rig/joint', {}, {'name': 'char', 'id': leg, 'line': [[80, 190], [107, 215], [132, 190]],
+                                               'names': ['up', 'lo'], 'cap_px': 9})
+    assert v['info']['cap_px'] == 9 and v['check_url']
+
+
+def test_rig_chain_overlap_per_line(app):
+    final_v1(app)
+    st = rig.init_state('char')
+    st = rig.lr_apply('char', [by_name(st, 'back hair')['id']], 128)
+    tl = by_name(st, 'back hair_l')['id']  # x 20..60, y 30..220
+    lines = [[[10, 90], [70, 90]], [[10, 160], [70, 160]]]
+    r = rig.chain_preview('char', tl, lines, ['a', 'b', 'c'], overlap=[0, 30], feather=[0, 0])
+    b, c = _piece(r, 'b'), _piece(r, 'c')
+    assert not (b[:86] > 16).any()  # line 1: no overlap, the middle piece starts at the line
+    assert (c[135:150, 30:50] > 16).all() and not (c[:125] > 16).any()  # line 2: the tip reaches 30px up
+    r = rig.chain_preview('char', tl, lines, ['a', 'b', 'c'], overlap=3, feather=0)  # one number for every line
+    assert not (_piece(r, 'c')[:150] > 16).any()
+    for ov in ([1, 2, 3], [5, 300], ['x']):
+        with pytest.raises(core.UserError, match='겹침'):
+            rig.chain_preview('char', tl, lines, ['a', 'b', 'c'], overlap=ov)
+    v = app.api('POST', '/api/rig/chain', {}, {'name': 'char', 'id': tl, 'lines': lines, 'names': ['a', 'b', 'c'],
+                                               'overlap': [0, 30], 'feather': [0, 4]})
+    assert v['info']['overlap_px'] == [0, 30] and v['info']['feather_px'] == [0, 4]
+
+
+def test_rig_touch_up_and_pivot(app):
+    import base64
+    final_v1(app)
+    st = rig.init_state('char')
+    pid = by_name(st, 'legwear')['id']
+    f0 = by_name(st, 'legwear')['file']
+    a0 = rig.load_rgba(rig.pabs('char', f0))
+    # erase a box on the left leg; then bring half of it back from the v1 layer
+    v = app.api('POST', '/api/rig/touch', {}, {'name': 'char', 'id': pid, 'what': 'erase', 'mask': _mask_url((90, 200, 125, 220))})
+    p = [x for x in v['state']['parts'] if x['id'] == pid][0]
+    a = rig.load_rgba(rig.pabs('char', p['file']))
+    assert p['untouched'] == f0 and p['file'] != f0 and not (a[200:220, 90:125, 3]).any() and a[230, 100, 3] > 0
+    st = rig.touch('char', pid, 'restore', base64.b64decode(_mask_url((90, 200, 125, 210)).split(',')[1]))
+    p = by_name(st, 'legwear')
+    a = rig.load_rgba(rig.pabs('char', p['file']))
+    assert (a[200:210, 90:125] == a0[200:210, 90:125]).all() and not a[210:220, 90:125, 3].any()
+    assert p['untouched'] == f0 and len(os.listdir(osp.dirname(rig.pabs('char', f0)))) == len(st['parts']) + 1
+    with pytest.raises(core.UserError, match='조각이 없어요'):  # nothing of the piece under the brush
+        rig.touch('char', pid, 'erase', base64.b64decode(_mask_url((0, 0, 10, 10)).split(',')[1]))
+    with pytest.raises(core.UserError):
+        rig.touch('char', pid, 'paint', base64.b64decode(_mask_url((90, 200, 125, 210)).split(',')[1]))
+    with pytest.raises(core.UserError, match='후보가 아니에요'):  # only this piece's redraw candidates
+        rig.touch_png('char', pid, p['file'])
+    # 칠한 곳 다시 그리기: the step-6 tool on the piece, candidates in rig/work/<id>/inpaint
+    j = app.jobs.wait(app.api('POST', '/api/rig/inpaint', {}, {'name': 'char', 'id': pid, 'mask': _mask_url((90, 230, 125, 245)),
+                                                               'prompt': 'black sock', 'candidates': 2})['id'], 60)
+    assert j['status'] == 'done' and j['kind'] == 'rig_inpaint'
+    r = server.job_result(j)
+    assert len(r['candidates']) == 2
+    st = rig.touch_png('char', pid, r['candidates'][1]['path'])
+    a = rig.load_rgba(rig.pabs('char', by_name(st, 'legwear')['file']))
+    assert (a[235, 100, :3] == (0, 160, 255)).all()  # fake inpaint: painted blue
+    st = rig.touch_reset('char', pid)
+    p = by_name(st, 'legwear')
+    assert p['file'] == f0 and 'untouched' not in p
+    with pytest.raises(core.UserError, match='손질한 적'):
+        rig.touch_reset('char', pid)
+    # pivots: moved by the person (the estimate is kept), back with reset; rig.json has no pivot0
+    hp = st['bones']['head']['pivot']
+    v = app.api('POST', '/api/rig/pivot', {}, {'name': 'char', 'bone': 'head', 'xy': [120, 130]})
+    b = v['state']['bones']['head']
+    assert b['pivot'] == [120.0, 130.0] and b['pivot0'] == hp and 'moved' in b['from']
+    app.api('POST', '/api/rig/pivot', {}, {'name': 'char', 'bone': 'head', 'xy': [121, 131]})
+    assert rig.load_state('char')['bones']['head']['pivot0'] == hp  # the first estimate, not the last move
+    for bad in ({'bone': 'nope', 'xy': [1, 2]}, {'bone': 'head', 'xy': ['a', 2]}, {'bone': 'head', 'xy': [9999, 0]}):
+        with pytest.raises(core.UserError):
+            app.api('POST', '/api/rig/pivot', {}, {'name': 'char', **bad})
+    assert rig.v2_result('char') is None  # no v2 yet: nothing to compare
+    rig.build_v2('char')
+    rj = json.load(open(osp.join(rig.v2_dir('char'), 'rig.json'), encoding='utf-8'))
+    assert rj['bones']['head']['pivot'] == [121.0, 131.0] and 'pivot0' not in rj['bones']['head']
+    assert rig.v2_result('char')['pivot_changed'] == []
+    v = app.api('POST', '/api/rig/pivot_reset', {}, {'name': 'char'})
+    assert v['state']['bones']['head']['pivot'] == hp and 'pivot0' not in v['state']['bones']['head']
+    assert v['v2']['pivot_changed'] == ['head']  # moved after this v2: the page asks to confirm v2 again

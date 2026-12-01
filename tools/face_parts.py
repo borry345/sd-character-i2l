@@ -212,6 +212,12 @@ def main():
 
 def check(a, runs, base_face, cut):
     fb = Image.fromarray(base_face).getchannel('A').getbbox()
+    if fb is None:  # the base run has an empty face layer (e.g. teto seed0): frame the eyes and mouth instead
+        u = np.zeros((1024, 1024), bool)
+        for t in ('eyelash_l', 'eyelash_r', 'eyebrow_l', 'eyebrow_r', 'mouth'):
+            u |= load(os.path.join(a.out, 'base'), t)[..., 3] > 16
+        fb = Image.fromarray((u * 255).astype(np.uint8)).getbbox() or (0, 0, 1024, 1024)
+        fb = (fb[0] - 40, fb[1] - 60, fb[2] + 40, fb[3] + 60)
     box = (fb[0] - 30, fb[1] - 20, fb[2] + 30, fb[3] + 30)
     cells = []
     order = ['face', 'blush', 'eyewhite_l', 'eyewhite_r', 'irides_l', 'irides_r', 'tears', 'eyelash_l', 'eyelash_r',

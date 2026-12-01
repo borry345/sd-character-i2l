@@ -24,10 +24,13 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 & tools\make_shortcut.ps1                         # 바탕화면, detached
 & tools\make_shortcut.ps1 -JobMode attached       # 창을 닫으면 작업도 멈추는 방식
 & tools\make_shortcut.ps1 -Where Both -Port 7861  # 바탕화면 + 시작 메뉴, 다른 포트
-& tools\make_shortcut.ps1 -Remove                 # 지우기
+& tools\make_shortcut.ps1 -Where Project          # 프로젝트 폴더(저장소 맨 위)에
+& tools\make_shortcut.ps1 -Remove                 # 지우기 (바탕화면)
+& tools\make_shortcut.ps1 -Where Project -Remove  # 지우기 (프로젝트 폴더)
 & tools\install.ps1 -Shortcut [-JobMode attached] # 설치하면서 같이 만들기
 ```
 바로가기 이름은 "sd-character-i2l 작업 페이지"예요(`-Name`으로 바꿀 수 있어요). 아이콘을 눌렀을 때 실행되는 명령은 `powershell -File tools\webui.ps1 -JobMode <방식> -Port <포트>`예요.
+프로젝트 폴더의 바로가기에는 이 PC의 저장소 경로가 들어 있어서 커밋하지 않아요(`.gitignore`의 `*.lnk`). 저장소 폴더를 옮기면 다시 만들어요.
 
 ## 작업 방식 (옵션): detached / attached
 "작업"은 생성(See-through), 합치기(`mix_layers.py`), 글로 나누기, 가려진 부분 그리기처럼 페이지에서 시작해 몇 초~몇십 분 도는 일이에요. 어느 방식이든 작업은 한 번에 하나씩 차례로 돌아요(GPU 한 장).
@@ -77,7 +80,8 @@ webui_projects/
 └─ <이름>/webui/jobs/
    ├─ <id>.json        작업 하나: 종류, 단계별 명령·상태, 시작·끝 시각, 다시 실행할 요청
    ├─ <id>.log         작업 로그 (페이지의 "로그")
-   └─ <id>.cancel      멈추기를 누르면 생기는 표시 (실행기가 보고 멈춰요)
+   ├─ <id>.cancel      멈추기를 누르면 생기는 표시 (실행기가 보고 멈춰요)
+   └─ <id>.claim       실행기가 이 작업을 맡았다는 표시. 실행기 둘이 잠깐 같이 떠도 한 작업은 하나만 돌려요
 ```
 - 작업이 "도는 중"인데 그 작업을 돌리던 프로세스가 없으면 "중단됨"으로 판단해요. 같은 번호를 다른 프로그램이 다시 쓰는 경우는 시작 시각까지 비교해서 걸러요.
 - seed 폴더에 `run.log`는 있는데 결과(PSD·`summary.txt`)가 없으면 그 seed는 "중단됨"이에요.
@@ -89,7 +93,7 @@ webui_projects/
 
 ## 시험
 ```powershell
-& env\Scripts\python.exe -m pytest tests -q            # 69개. 작업 방식 두 가지 모두, 서버 강제 종료 포함
+& env\Scripts\python.exe -m pytest tests -q            # 86개. 작업 방식 두 가지 모두, 서버 강제 종료 포함
 & env\Scripts\python.exe tests\e2e_lifecycle.py        # 브라우저: 생성 중 서버를 트리째 죽였다 살리기 (15개 확인)
 ```
 `e2e_lifecycle.py`는 두 방식 각각 이렇게 확인해요(생성은 가짜, 한 장 8초).

@@ -1,4 +1,5 @@
-"""Local web page for work-flow steps 1-7 (seeds -> pick layers -> compare -> colour -> touch-up -> final).
+"""Local web page for work-flow steps 1-9 (seeds -> pick layers -> compare -> colour -> touch-up -> final v1
+-> split for rigging -> final v2; steps 8-9 are in rig.py).
 
   env\\Scripts\\python.exe webui\\server.py [--port 7860] [--open] [--job-mode detached|attached]
 
@@ -33,6 +34,7 @@ from PIL import Image
 sys.path.insert(0, osp.dirname(osp.abspath(__file__)))
 import core  # noqa: E402
 import jobstore  # noqa: E402
+import rig  # noqa: E402
 from core import UserError  # noqa: E402
 
 AB = ('A', 'Am', 'B', 'Bm')  # colour ways: A original colour, B generated, m = + colour match
@@ -179,7 +181,162 @@ class App:
         if path == '/api/inpaint':
             return self.inpaint(g('name'), g('id'), g('mask'), g('prompt', ''), g('negative'), int(g('candidates', 3)),
                                 g('inside', True) is not False, g('seeds'))
+        if path == '/api/rig' or path.startswith('/api/rig/'):
+            return self.rig_api(path, g)
         raise UserError(f'모르는 요청: {path}')
+
+    # ------------------------------------------------ steps 8-9 (rig.py)
+    def rig_api(self, path, g):
+        name = g('name')
+        core.load_project(name)  # checks the name
+        act = path[len('/api/rig'):].lstrip('/') or 'view'
+
+        def edit(fn):
+            with self.plock:
+                fn()
+            return self.rig_view(name)
+        if act == 'view':
+            return self.rig_view(name)
+        if act == 'init':
+            return edit(lambda: rig.init_state(name))
+        if act == 'order':
+            return edit(lambda: rig.save_state(name, rig.set_order(rig.load_state(name), g('ids') or [])))
+        if act == 'part':
+            return edit(lambda: rig.save_state(name, rig.update_part(rig.load_state(name), g('id'), g('rename'),
+                                                                    g('hidden'))))
+        if act in ('joint', 'chain'):
+            with self.plock:
+                if act == 'joint':
+                    r = rig.joint_preview(name, g('id'), g('cut'), g('names'), g('cap', True) is not False,
+                                          g('front', 'second'), g('line'), g('cap_px'))
+                else:
+                    r = rig.chain_preview(name, g('id'), g('lines'), g('names'), g('front', 'top'),
+                                          g('feather', 8), g('overlap', 14))
+            pd = core.data_root()
+            r['urls'] = [file_url(osp.join(pd, f)) for f in r['files']]
+            r['check_url'] = file_url(osp.join(pd, r['check'])) if r['check'] else None
+            return r
+        if act == 'apply':
+            return edit(lambda: rig.apply_preview(name, g('id'), g('names')))
+        if act == 'lr_suggest':
+            return {'x': rig.lr_suggest(name, g('ids') or [])}
+        if act == 'lr':
+            return edit(lambda: rig.lr_apply(name, g('ids') or [], g('x')))
+        if act == 'undo':
+            return edit(lambda: rig.undo(name, g('id')))
+        if act == 'touch':
+            if not g('mask'):
+                raise UserError('붓으로 칠해 주세요')
+            return edit(lambda: rig.touch(name, g('id'), g('what'), _png(g('mask'))))
+        if act == 'touch_png':
+            return edit(lambda: rig.touch_png(name, g('id'), g('file')))
+        if act == 'touch_reset':
+            return edit(lambda: rig.touch_reset(name, g('id')))
+        if act == 'inpaint':
+            return self.rig_inpaint(name, g('id'), g('mask'), g('prompt', ''), g('negative'),
+                                    int(g('candidates', 3)), g('inside', True) is not False, g('seeds'))
+        if act == 'pivot':
+            return edit(lambda: rig.save_state(name, rig.move_pivot(rig.load_state(name), g('bone'), g('xy'))))
+        if act == 'pivot_reset':
+            return edit(lambda: rig.save_state(name, rig.reset_pivots(rig.load_state(name), g('bone'))))
+        if act == 'expr_add':
+            if not g('png'):
+                raise UserError('표정 그림을 골라 주세요')
+            return edit(lambda: rig.expr_add(name, g('expr'), _png(g('png'))))
+        if act == 'expr_del':
+            return edit(lambda: rig.expr_delete(name, g('expr')))
+        if act == 'expr_exclude':
+            return edit(lambda: rig.expr_exclude(name, g('expr'), g('group'), bool(g('base'))))
+        if act == 'expr_gen':
+            return self.rig_expr_job(name, g('expr'), g('seed'))
+        if act == 'build':
+            if not rig.load_state(name, create=False):
+                raise UserError('8단계를 아직 시작하지 않았어요')
+            cmd = [core.python_exe(), osp.join(HERE, 'rig.py'), 'build', '--project', name]
+            return self.jobs.add('rig_build', name, 'v2 확정 (final_v2)', [{'label': 'v2 만들기', 'cmd': cmd}],
+                                 meta={'request': {'api': '/api/rig/build', 'body': {'name': name}}})
+        raise UserError(f'모르는 요청: {path}')
+
+    def rig_inpaint(self, name, pid, mask, prompt, negative, candidates, inside=True, seeds=None):
+        """칠한 곳 다시 그리기 on a step-8 piece: the same tool as step 7 (mask_inpaint.py), candidates in
+        rig/work/<id>/inpaint/; the person picks one (touch_png)."""
+        seeds = core.cand_seeds(seeds, candidates)
+        if not mask:
+            raise UserError('다시 그릴 곳을 붓으로 칠해 주세요')
+        with self.plock:
+            p = rig.find_part(rig.load_state(name), pid)
+            d = rig.inpaint_dir(name, pid)
+            if osp.isdir(d):
+                shutil.rmtree(d)
+            os.makedirs(d)
+            img = osp.join(d, 'layer.png')
+            shutil.copy(rig.pabs(name, p['file']), img)
+        mf = osp.join(d, 'mask.png')
+        if not core.save_brush_mask(mf, _png(mask), Image.open(img).size):
+            raise UserError('다시 그릴 곳을 붓으로 칠해 주세요')
+        if inside:
+            m = np.array(Image.open(mf)) > 127
+            m &= np.array(Image.open(img).convert('RGBA'))[..., 3] > 15
+            if not m.any():
+                raise UserError('칠한 곳이 모두 조각 밖이에요 ("조각 밖은 그리지 않기"를 끄면 밖에도 그려요)')
+            Image.fromarray((m * 255).astype(np.uint8)).save(mf)
+        n = len(seeds)
+        steps = [{'label': f'후보 {k + 1}/{n} (seed {sd})', 'continue_on_error': True,
+                  'cmd': self.inpaint_cmd(img, mf, osp.join(d, f'cand_{k}.png'), prompt, negative, sd)}
+                 for k, sd in enumerate(seeds)]
+        req = {'name': name, 'id': pid, 'mask': mask, 'prompt': prompt, 'negative': negative, 'candidates': n,
+               'inside': inside, 'seeds': seeds}
+        return self.jobs.add('rig_inpaint', name, f"조각 다시 그리기: {p['name']}", steps,
+                             meta={'id': pid, 'dir': d, 'n': n, 'seeds': seeds, 'mode': 'inpaint',
+                                   'request': {'api': '/api/rig/inpaint', 'body': req}})
+
+    def rig_expr_job(self, name, e, seed):
+        if seed in (None, ''):
+            raise UserError('seed를 골라 주세요')
+        with self.plock:
+            fake = self.fake_tools
+            wrap = (lambda c: [core.python_exe(), osp.join(HERE, 'fake_tools.py'), 'face_parts'] + c[1:]) if fake else None
+            steps = rig.expr_steps(name, e, int(seed), self.gen_cmd, wrap)
+        return self.jobs.add('rig_expr', name, f'표정 파츠: {e}', steps,
+                             meta={'expr': e, 'request': {'api': '/api/rig/expr_gen',
+                                                          'body': {'name': name, 'expr': e, 'seed': seed}}})
+
+    def rig_view(self, name):
+        """Everything the step 8/9 tabs show: the parts (front first) with picture urls and boxes, the test bones,
+        expressions and the last v2."""
+        st = rig.load_state(name, create=False)
+        out = {'has_v1': osp.isfile(osp.join(rig.v1_dir(name), 'mix.json')), 'state': st,
+               'seeds': [r['seed'] for r in core.list_runs(name) if r['status'] == 'done']}
+        v2 = rig.v2_result(name)
+        if v2:
+            for k in ('composite', 'sheet', 'v1_diff_png', 'psd', 'stretchy', 'rig'):
+                if v2.get(k):
+                    v2[k] = file_url(osp.join(core.data_root(), v2[k]))
+        out['v2'] = v2
+        if not st:
+            return out
+        urls, boxes = {}, {}
+        for p in st['parts']:
+            f = rig.pabs(name, p['file'])
+            urls[p['id']] = file_url(f)
+            boxes[p['id']] = self.part_box(f)
+        out.update(urls=urls, boxes=boxes, v1_changed=rig.v1_changed(name, st), face_seed=rig.face_seed_default(name, st))
+        ex = {}
+        for e, info in st['expr'].items():
+            parts = rig.expr_parts(name, e)
+            ex[e] = {'input': file_url(rig.pabs(name, info['input'])), 'iou': info.get('iou'),
+                     'seed': info.get('seed'), 'exclude': info.get('exclude', {}),
+                     'parts': {k: file_url(rig.pabs(name, f)) for k, f in parts.items()},
+                     'set': {k: file_url(rig.pabs(name, f)) for k, f in rig.expr_set(st, name, e).items()}}
+        out['expr'] = ex
+        out['face_parts'] = [p['id'] for p in rig.face_slot_parts(st)]
+        return out
+
+    def part_box(self, f):
+        key = ('box', f, osp.getmtime(f))
+        if key not in self.thumbs:
+            self.thumbs[key] = rig.bbox(rig.load_rgba(f))
+        return self.thumbs[key]
 
     # ------------------------------------------------ jobs
     def generate(self, name, seeds, head_grow):
@@ -370,7 +527,7 @@ def job_result(j):
                 'files': [file_url(osp.join(out, x)) for x in files],
                 'names': [osp.splitext(x)[0].split('_', 1)[-1] for x in files],
                 'debug': file_url(dbg) if osp.isfile(dbg) else None}
-    if j['kind'] in ('amodal', 'inpaint'):
+    if j['kind'] in ('amodal', 'inpaint', 'rig_inpaint'):
         d, cands = m['dir'], []
         seeds = m.get('seeds') or list(range(m['n']))  # jobs from before seeds could be picked: 0..n-1
         for k, sd in enumerate(seeds):
