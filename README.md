@@ -6,6 +6,13 @@
 
 자동 파이프라인이 아니라 **사람이 단계마다 확인 이미지를 보고 고르는 반자동 흐름**이에요. 그 흐름과 막혔던 곳, 해결한 방법을 같이 정리했어요.
 
+## Quick start
+1. **설치:** `& tools\install.ps1` (Linux·WSL은 `bash tools/install.sh`) → 자세히는 [docs/INSTALL.md](docs/INSTALL.md)
+2. **작업 페이지 켜기:** `& tools\webui.ps1` → 브라우저에 `http://127.0.0.1:7860`이 열려요
+3. **쓰는 법:** 👉 **[docs/WEBUI_GUIDE.md](docs/WEBUI_GUIDE.md)**: 그림 올리기부터 PSD 확정까지 순서대로, 자주 하는 일, 막혔을 때
+
+명령줄로 직접 하려면 [docs/WORKFLOW.md](docs/WORKFLOW.md)를 보세요.
+
 | 원본 | v1 결과 합성 (21레이어) |
 |---|---|
 | ![원본](examples/miku/input/miku_chibi_sprite.png) | ![합성](examples/miku/final_v1/composite.png) |
