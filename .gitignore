@@ -15,4 +15,5 @@ sources/*
 !sources/.gitkeep
 result/*
 !result/.gitkeep
+webui_projects/
 CLAUDE.local.md

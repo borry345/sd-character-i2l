@@ -23,6 +23,10 @@
 | | [sleeve_cloth.py](#sleeve_clothpy) | 소매 레이어에서 천만 남기기, 위·아래 끝 외곽선 두께를 옆과 같게 | |
 | | [line_cut.py](#line_cutpy) | 사람이 그은 빨강·노랑 선을 벽으로 레이어 자르기 | |
 | | `split_hand.py` | 소매에서 손 떼기 (예전 방식, 지금은 맨팔 그림 + `sleeve_cloth.py --edge`를 씀) | |
+| 페이지 | `webui/server.py` (`tools\webui.ps1`) | 1~7단계를 브라우저에서: seed 생성·고르기·원본 비교·색 방식·손질·확정 (사용 안내 [WEBUI_GUIDE.md](WEBUI_GUIDE.md), 기능 표 [WEBUI.md](WEBUI.md)) | (작업에 따라) |
+| | `webui/jobstore.py` | 페이지 작업 기록(파일)과 작업 실행기. `-JobMode detached`면 서버와 따로 돌아요 ([WEBUI_SERVER.md](WEBUI_SERVER.md)) | |
+| | `make_shortcut.ps1` | 페이지를 켜는 바탕화면·시작 메뉴 바로가기 (`-JobMode`, `-Port`, `-Remove`) | |
+| 설치 | `install.ps1`, `install.sh` | [INSTALL.md](INSTALL.md)의 단계를 차례로 (이미 된 단계는 건너뜀, `-DryRun`, `-Shortcut`) | |
 | 공통 | [layer_common.py](#layer_commonpy) | 여러 도구가 같이 쓰는 함수 (입·코 색 `rgb_from_src`, 투명 픽셀 색 `bleed`) | |
 | 조립·확인 | [assemble_layers.py](#assemble_layerspy) | 원래 크기로 되돌리고 원본 픽셀로 PSD | |
 | | [psd_report.py](#psd_reportpy) | PSD 레이어 추출·목록·원본 비교 | |
@@ -134,6 +138,8 @@ seed마다 `<OutRoot><seed>`에 생성하고, `-Tag` 레이어 픽셀 수가 `-M
 | `keep: "largest"` | 가장 큰 조각만 |
 | `depth` | 깊이 고정 (작을수록 앞) |
 | `keep_rgb` | 원본 색을 복사하지 않음 (생성 색 그대로) |
+| `edge_fix` | `keep_rgb`일 때 반투명 가장자리(알파 < 250) 색을 원본 색으로(보이는 곳), 가려진 곳은 레이어의 가장 가까운 불투명 픽셀 색으로. B 레이어의 회색 테두리 없애기. 전체 옵션으로도 (`visible_rgb: src`) |
+| `color_match` | 레이어가 보이는 곳에서 생성 색과 원본 색을 픽셀마다 비교(HSV, 원본 선 제외)해 색상·채도·밝기를 옮기고, 레이어 전체(가려진 곳 포함)에 적용. 비교 픽셀 200개 미만이면 그대로 (`visible_rgb: src`) |
 | `rgb_from: "src"` | 알파는 레이어, 색은 원본 (입 테두리 같은 반투명 가장자리 색 문제) |
 | `despill: "magenta"` | 마젠타 기운이 있는 픽셀을 가장 가까운 깨끗한 색으로 (amodal key 모드 잔여) |
 | `erase` | 마스크 PNG(흰색 = 지움)를 맨 마지막에 적용 |
@@ -148,6 +154,7 @@ seed마다 `<OutRoot><seed>`에 생성하고, `-Tag` 레이어 픽셀 수가 `-M
 |---|---|
 | `src` | 원본 (실행 폴더의 `src_img.png`, 1024 페이지) |
 | `visible_rgb: "src"` (+`rgb_thr`) | 앞에서 뒤로, 보이는 픽셀에 원본 색 복사 (A 방식). `rgb_thr`(기본 60)보다 색 차이가 크면 복사 안 함 |
+| `edge_fix: true` | 모든 `keep_rgb` 레이어에 `edge_fix` (작업 페이지 기본) |
 | `visible_rgb: "owner"` | 원본 픽셀마다 색이 맞는 레이어 하나를 주인으로 정해 그 레이어만 원본 색 (실험, `owner_r`, `line_front`, `bd_guard`, `guard_hand`) |
 | `align: "flow"/"sam2"/"flow+sam2"` | owner 전에 레이어를 원본에 맞춰 옮기기·다시 자르기 (실험) |
 | `blend: "poisson"/"poisson_seam"` | owner 후 보이는 부분과 숨은 부분의 색 이음매 메우기 (실험) |

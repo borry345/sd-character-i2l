@@ -10,6 +10,19 @@ Windows + NVIDIA GPU 기준이에요. 이 문서대로 하면 저장소 폴더 �
   - conda를 써도 돼요 (2단계 참고)
 - **영문 경로.** 한글이 들어간 경로에서는 CUDA·빌드 도구가 깨지기 쉬워요. 아래에서는 `D:\sd-character-i2l`을 예로 써요.
 
+## 설치 스크립트로 한 번에
+아래 1~8단계를 스크립트가 차례로 해요. 이미 된 단계는 건너뛰어서, 설치를 확인할 때 다시 돌려도 돼요.
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+& tools\install.ps1 -DryRun          # 무엇을 할지만 보기
+& tools\install.ps1                  # venv + torch(드라이버에 맞춰 cu128/cu126) + See-through + SAM2 + 자체 테스트
+& tools\install.ps1 -InstallPython   # Python 3.12가 없으면 winget으로 설치
+& tools\install.ps1 -EnvType conda -Models -Dev   # conda / 모델 미리 받기 / 테스트 도구
+```
+- 다른 폴더에 두려면 `-Root D:\i2l` 후 `$env:I2L_ROOT = 'D:\i2l'`. 옵션 전체는 스크립트 맨 위 설명에 있어요.
+- Linux·WSL2: `bash tools/install.sh [--dry-run] [--root DIR] [--cuda cu128|cu126|cpu] [--models] [--dev]`. 생성 스크립트(`run_seethrough.ps1`)를 쓰려면 PowerShell 7(`pwsh`)이 필요해요. **실제 Linux GPU에서는 아직 시험하지 않았어요** (문법 검사·dry-run만).
+- 시험 (2026-11-30, RTX 4050 6GB): 이미 설치된 곳에서 다시 돌리면 모든 단계를 건너뛰고 자체 테스트 통과. 빈 폴더에 `-Cuda cpu`로 처음부터 설치하는 것도 시험했어요 (아래 8단계의 See-through 생성은 GPU torch가 필요).
+
 ## 1. 저장소 받기
 ```powershell
 git clone https://github.com/borry345/sd-character-i2l D:\sd-character-i2l

@@ -18,6 +18,10 @@ Spec (JSON):
   (top level) "visible_rgb": "src" = shown layers take the original colour on the pixels they show
              (down through semi-transparent edges to the first opaque layer); hidden parts keep generated colour
   keep_rgb   true: leave this layer out of visible_rgb (keeps its generated colour)
+  edge_fix   true (or top level "edge_fix": true): with keep_rgb, the semi-transparent edge pixels take the
+             original colour where they show (else the nearest opaque pixel's) - no grey ring (visible_rgb src)
+  color_match true: shift the whole layer's HSV toward the original, measured where it shows (hidden parts
+             get the same shift, so they no longer look faded next to the shown part) (visible_rgb src)
   (top level) "visible_rgb": "owner" = each original pixel goes to ONE layer chosen by colour (see
              owner_assign); composite ~ original, layers keep only their own lines. "rgb_thr" (60),
              "owner_r" (2 px; outlines search 2x). Per layer "owner_guard": false = always take the
@@ -140,6 +144,54 @@ def line_mask(src_rgba, dark=90, hat=25):
     g = cv2.cvtColor(w.astype(np.uint8), cv2.COLOR_RGB2GRAY)
     bh = cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
     return (src_rgba[..., 3] > 15) & ((src_rgba[..., :3].max(-1) < dark) | (bh > hat))
+
+
+def edge_fix(im, src_rgba, open_, opaque=250):
+    """Semi-transparent edge pixels of a generated layer are often grey (a dark halo around the mouth etc.).
+    Edge pixels where the original shows: take the original colour; the rest: the nearest opaque pixel's
+    colour of the layer itself. Alpha stays. Returns the number of recoloured pixels."""
+    from scipy.ndimage import distance_transform_edt
+    al = im[..., 3]
+    edge = (al > 0) & (al < opaque)
+    solid = al >= opaque
+    if not edge.any():
+        return 0
+    vis = edge & open_
+    im[vis, :3] = src_rgba[vis, :3]
+    rest = edge & ~open_
+    if rest.any() and solid.any():
+        _, (iy, ix) = distance_transform_edt(~solid, return_indices=True)
+        im[rest, :3] = im[iy[rest], ix[rest], :3]
+    return int(edge.sum())
+
+
+def _hsv(rgb):
+    x = rgb.reshape(-1, 1, 3).astype(np.float32) / 255
+    return cv2.cvtColor(x, cv2.COLOR_RGB2HSV_FULL).reshape(-1, 3)  # H 0..360, S, V 0..1
+
+
+def color_match(im, src_rgba, ref, min_px=200):
+    """Shift the whole layer's colour (hidden parts too) toward the original, judged pixel by pixel on ref
+    pixels (where the layer shows and the original is not an outline). HSV: hue turned by the
+    saturation-weighted circular mean of the per-pixel hue differences; saturation and value moved by the
+    median per-pixel difference. Shifts only (no stretching), so shading and lines keep their contrast.
+    Returns {dh, ds, dv, ref_px} or None when there are too few ref pixels."""
+    al = im[..., 3] > 0
+    if int(ref.sum()) < min_px:
+        return None
+    g, o = _hsv(im[ref, :3]), _hsv(src_rgba[ref, :3])
+    w = np.minimum(g[:, 1], o[:, 1])
+    d = np.deg2rad(o[:, 0] - g[:, 0])
+    dh = float(np.rad2deg(np.arctan2((np.sin(d) * w).sum(), (np.cos(d) * w).sum()))) if w.mean() >= 0.08 else 0.0
+    ds = float(np.median(o[:, 1] - g[:, 1]))
+    dv = float(np.median(o[:, 2] - g[:, 2]))
+    x = _hsv(im[al, :3])
+    x[:, 0] = (x[:, 0] + dh) % 360
+    x[:, 1] = np.clip(x[:, 1] + ds, 0, 1)
+    x[:, 2] = np.clip(x[:, 2] + dv, 0, 1)
+    rgb = cv2.cvtColor(x.reshape(-1, 1, 3), cv2.COLOR_HSV2RGB_FULL).reshape(-1, 3)
+    im[al, :3] = np.clip(rgb * 255 + 0.5, 0, 255).astype(np.uint8)
+    return {'dh': round(dh, 1), 'ds': round(ds, 3), 'dv': round(dv, 3), 'ref_px': int(ref.sum())}
 
 
 def flow_align(items, src_rgba, max_px=8.0):
@@ -524,12 +576,19 @@ def main():
         # edge pixel is a generated halo -> that pixel is cleared instead.
         thr = int(spec.get('rgb_thr', 60))
         open_ = src_rgba[..., 3] > 15  # outside the original: nothing to copy
+        lines = None
         for it in items:
             if it.get('hidden'):
                 continue
             im = it['img']
             al = im[..., 3]
             own = (al >= 16) & open_
+            if it.get('color_match'):  # whole layer (hidden parts too) shifted toward the original's colour
+                if lines is None:
+                    lines = line_mask(src_rgba)
+                it['color_match_info'] = color_match(im, src_rgba, own & (al >= 250) & ~lines)
+            if it.get('keep_rgb') and it.get('edge_fix', spec.get('edge_fix')):
+                it['edge_fixed_px'] = edge_fix(im, src_rgba, open_)
             if not it.get('keep_rgb'):  # keep_rgb: leave this layer's colour alone
                 diff = np.abs(src_rgba[..., :3].astype(int) - im[..., :3]).max(-1)
                 ok = own & (diff <= thr)

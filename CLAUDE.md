@@ -6,7 +6,8 @@
 ## 폴더
 - `sources/` : 작업할 그림을 사용자가 넣는 곳. 이 안의 파일은 커밋하지 않아요.
 - `result/` : 결과물을 저장하는 곳. 그림마다 `result/<그림 이름>/` 아래에 두세요. 커밋하지 않아요.
-- `tools/` : 도구 (설명은 `docs/TOOLS.md`)
+- `tools/` : 도구 (설명은 `docs/TOOLS.md`). 설치는 `tools/install.ps1`(`install.sh`)
+- `webui/` : 1~7단계 작업 페이지 (`tools\webui.ps1`, 사용 안내는 `docs/WEBUI_GUIDE.md`, 기능 표는 `docs/WEBUI.md`, 서버·작업 방식·중단 확인은 `docs/WEBUI_SERVER.md`). 페이지의 결과는 `result/`가 아니라 `webui_projects/<그림 이름>/`에 저장해요(커밋하지 않음). `tests/` : 페이지 시험
 - `docs/WORKFLOW.md` : 단계별 작업 흐름. **작업 전에 꼭 읽으세요.** `docs/TROUBLESHOOTING.md`: 막혔을 때.
 - `examples/miku/` : 끝까지 해 본 예시 (입력, 중간 결과, 최종 레이어)
 

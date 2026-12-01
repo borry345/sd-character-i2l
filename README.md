@@ -56,10 +56,15 @@ v2를 만들면서 새로 그린 곳은 맨팔·손과 바꿔 끼우는 파츠�
 | [docs/WORKFLOW.md](docs/WORKFLOW.md) | 그림 한 장 → PSD → 리깅용 조각까지의 작업 흐름 (예시 이미지 포함) |
 | [docs/RIGGING_TOOLS.md](docs/RIGGING_TOOLS.md) | 리깅 도구로 넘기기: Stretchy Studio·Layer2D 검토, Stretchy용 PSD, 실제 시험(자동 인식·굽히기) 결과와 쓰는 법 |
 | [docs/TOOLS.md](docs/TOOLS.md) | 도구 스크립트·함수·옵션 설명 |
+| [docs/WEBUI_GUIDE.md](docs/WEBUI_GUIDE.md) | **작업 페이지 사용 안내**: 켜기부터 확정까지 순서대로, 자주 하는 일, 막혔을 때 |
+| [docs/WEBUI.md](docs/WEBUI.md) | 작업 페이지(웹 UI) 기능 표·파일 구조·시험 결과 (`tools\webui.ps1`) |
+| [docs/WEBUI_SERVER.md](docs/WEBUI_SERVER.md) | 작업 페이지 서버: 바로가기, 작업 방식(detached/attached), 끊김·중단 확인과 이어서 하기 |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | 문제 → 원인 → 해결 과정 |
 | [docs/HISTORY.md](docs/HISTORY.md) | 작업 기록 (시간순) |
 
 ## 빠른 시작
+**설치 스크립트:** `tools\install.ps1` (Windows) / `tools/install.sh` (Linux·WSL)가 아래 설치 문서의 단계를 차례로 해요. **작업 페이지:** 설치 뒤 `& tools\webui.ps1`로 1~7단계를 브라우저에서 할 수 있어요 (쓰는 법: [docs/WEBUI_GUIDE.md](docs/WEBUI_GUIDE.md), 자세한 표: [docs/WEBUI.md](docs/WEBUI.md)).
+
 설치는 [docs/INSTALL.md](docs/INSTALL.md)를 따라 하세요. 설치가 끝나면 폴더가 이렇게 돼요.
 ```
 sd-character-i2l/
