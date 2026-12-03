@@ -1,0 +1,124 @@
+"""추출 결과 + 슬롯 대응표 + 관절 정의 → 학습용 목록 (마스크·관절 모델).
+
+전제: gfl_extract.py --all --frames K, slot_map.py, joints.py --pose setup 을 먼저 돌려요.
+
+세트 거르기 (객관 기준, 하나라도 걸리면 뺌. 이유는 index.json 의 rejected 에):
+  - gfl_check.py 검사(렌더 일치·합성·라벨·뼈, 애니메이션 프레임 포함)에서 하나라도 실패 (<out>/gfl/_check/report.json)
+  - 관절 12개를 다 못 찾거나 joints.py 검사(뼈 사슬, 관절-부위 거리) 실패
+  - 이름을 못 붙인 슬롯이 덮는 픽셀이 MAX_UNKNOWN 보다 많음 (wait0 기준, 없으면 기본 자세)
+  - 얼굴과 눈(l·r 또는 두 눈) 라벨이 보이지 않음 (로봇·가면 등 사람 모양이 아닌 세트)
+나누기: 캐릭터 이름(세트 이름의 첫 낱말, 예 'M14 costume1' → 'M14')의 crc32 로 VAL_PCT% 를 검증용으로.
+
+출력: <I2L_RIGDATA>/gfl/_dataset/index.json
+  classes            [배경, 라벨 23개]   (학습 라벨 0 = 배경, 255 = 무시)
+  joints             관절 이름 12개
+  samples[]          {set, split, dir(자세 폴더), lut(슬롯 번호+1 → 클래스), joints[[x,y]...]}
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from joints import JOINTS  # noqa: E402
+from rigcommon import env_path  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+MAX_UNKNOWN = 0.20  # 못 붙인 슬롯은 학습에서 무시(255)라 틀린 정답이 되지 않음. 너무 많으면 정답이 빈약해서 뺌
+VAL_PCT = 10
+JOINT_NAMES = list(JOINTS)
+
+
+def character(name: str) -> str:
+    return name.split(" ")[0]
+
+
+def split_of(name: str) -> str:
+    return "val" if zlib.crc32(character(name).encode("utf-8")) % 100 < VAL_PCT else "train"
+
+
+def class_list() -> list[str]:
+    labels = json.loads((HERE / "slot_rules.json").read_text(encoding="utf-8"))["labels"]
+    return ["background"] + [k for k in labels if k != "ignore"]
+
+
+def make_lut(info: dict, slot_labels: dict[str, str], classes: list[str]) -> list[int]:
+    """labels.png 값(슬롯 번호 + 1) → 클래스 번호. 0 = 배경, 그림자(ignore) = 배경, 못 붙인 슬롯 = 255."""
+    lut = [0] * (len(info["slots"]) + 1)
+    for s in info["slots"]:
+        lab = slot_labels.get(s["name"], "?")
+        lut[s["index"] + 1] = 0 if lab == "ignore" else 255 if lab == "?" else classes.index(lab)
+    return lut
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", help="기본 I2L_RIGDATA")
+    args = ap.parse_args()
+    root = env_path("I2L_RIGDATA", args.out) / "gfl"
+    mapping = json.loads((root / "_map" / "mapping.json").read_text(encoding="utf-8"))["sets"]
+    jres = json.loads((root / "_joints" / "setup" / "joints.json").read_text(encoding="utf-8"))["sets"]
+    dirs = {json.loads((p / "extract.json").read_text(encoding="utf-8"))["set"]: p
+            for p in root.iterdir() if p.name.endswith("__normal") and (p / "extract.json").is_file()}
+    classes = class_list()
+    check = json.loads((root / "_check" / "report.json").read_text(encoding="utf-8"))["sets"]
+    samples, rejected = [], {}
+    for name, m in sorted(mapping.items()):
+        labels = {k: v["label"] for k, v in m.items()}
+        failed = [p for p, r in check.get(name, {"(검사 없음)": {"ok": False}}).items() if not r["ok"]]
+        if failed:
+            rejected[name] = f"gfl_check 실패 {failed}"
+            continue
+        jr = jres.get(name)
+        if jr is None or not jr["ok"]:
+            bad = [k for k, c in (jr or {}).get("checks", {}).items() if not c["ok"]]
+            missing = [j for j in JOINT_NAMES if j not in (jr or {}).get("source", {})]
+            rejected[name] = f"관절 검사 실패 {bad} 없음 {missing}"
+            continue
+        sdir = dirs[name]
+        ref = "wait0" if (sdir / "wait0" / "info.json").is_file() else "setup"
+        w_info = json.loads((sdir / ref / "info.json").read_text(encoding="utf-8"))
+        lab_img = np.asarray(Image.open(sdir / ref / "labels.png")).astype(np.int64)
+        lut = np.array(make_lut(w_info, labels, classes))
+        fg = lab_img > 0
+        unknown = float(((lut[lab_img] == 255) & fg).sum() / max(1, fg.sum()))
+        if unknown > MAX_UNKNOWN:
+            rejected[name] = f"못 붙인 슬롯 픽셀 {unknown:.1%}"
+            continue
+        have = {lut[k] for k in np.unique(lab_img)}
+        eyes = {classes.index("eye_l"), classes.index("eye_r")} <= have or classes.index("eyes_both") in have
+        if classes.index("face") not in have or not eyes:
+            rejected[name] = "얼굴·눈 라벨 없음 (사람 모양이 아닐 수 있음)"
+            continue
+        bones = {j: jr["source"][j]["bone"] for j in JOINT_NAMES}
+        ex = json.loads((sdir / "extract.json").read_text(encoding="utf-8"))
+        pose_dirs = [p for p in ("setup", "wait0") if (sdir / p / "info.json").is_file()] +             [f["dir"] for f in ex.get("frames", [])]
+        for pd in pose_dirs:
+            info = json.loads((sdir / pd / "info.json").read_text(encoding="utf-8"))
+            bimg = {b["name"]: b["img"] for b in info["bones"]}
+            samples.append({
+                "set": name, "split": split_of(name), "dir": f"{sdir.name}/{pd}",
+                "size": [info["width"], info["height"]],
+                "lut": make_lut(info, labels, classes),
+                "joints": [[round(bimg[bones[j]][0], 2), round(bimg[bones[j]][1], 2)] for j in JOINT_NAMES],
+            })
+    odir = root / "_dataset"
+    odir.mkdir(exist_ok=True)
+    (odir / "index.json").write_text(json.dumps(
+        {"classes": classes, "joints": JOINT_NAMES, "samples": samples, "rejected": rejected,
+         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT}}, ensure_ascii=False), encoding="utf-8")
+    sets = {s["set"]: s["split"] for s in samples}
+    ntr = sum(1 for v in sets.values() if v == "train")
+    print(f"세트 {len(sets)}개 (학습 {ntr}, 검증 {len(sets) - ntr}), 자세 {len(samples)}개, 뺀 세트 {len(rejected)}개 → {odir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())

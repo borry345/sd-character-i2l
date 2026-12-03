@@ -1,6 +1,6 @@
 # 작업 흐름: 그림 한 장 → 레이어 PSD → 리깅용으로 나눈 레이어
 
-예시: `examples/miku/input/miku_chibi_sprite.png` (1312×1199, 전신 SD 캐릭터) → `examples/miku/final_v1/miku_v1.psd` (21레이어) → `examples/miku/final_v2/` (리깅용으로 나눈 45레이어 + 바꿔 끼우는 파츠). 이 프로젝트의 목표는 **리깅할 수 있게 레이어를 나누는 것까지**이고, 리깅 자체는 범위 밖이에요.
+예시: `examples/miku/input/miku_chibi_sprite.png` (1312×1199, 전신 SD 캐릭터) → `examples/miku/final_v1/miku_v1.psd` (21레이어) → `examples/miku/final_v2/` (리깅용으로 나눈 45레이어 + 바꿔 끼우는 파츠). 이 흐름의 목표는 **리깅할 수 있게 레이어를 나누는 것까지**예요. 여기서 만드는 뼈·자세는 확인용이에요. 게임 에셋으로 마스크·관절 모델을 학습하는 계획은 [rigging_plan/](rigging_plan/)에 따로 있어요.
 
 자동 파이프라인이 아니에요. **단계마다 확인 이미지를 보고 사람이 고르는** 흐름이고, 고르는 곳은 ✋로 표시했어요.
 명령의 `$PY`는 `env\Scripts\python.exe`(venv) 또는 `env\python.exe`(conda), `run_seethrough.ps1`은 상대 경로도 받아요(그림 이름만 쓰면 `sources/`에서 찾고, 결과는 기본으로 `result/`).
@@ -197,7 +197,7 @@ miku에서는 **전부 B, handwear-l만 A** ("01" 글자를 원본 그대로 살
   - `layers/` 45장 (앞→뒤 번호). 쌓으면 v1과 같은 그림이고, 다른 곳은 다시 만든 맨팔·손뿐이에요.
   - `rig.json`의 `layers_front_to_back`(그리는 순서)와 `slots`(손 l 6종·r 7종, 표정 11종(안 쓰는 파츠는 `borrowed`로 다른 표정 것을 빌려 씀), 안 자른 트윈테일)
   - `variants/`, `miku_v2.psd`(기본 레이어 + 숨긴 variants 그룹)
-- **확인용 (테스트):** `rig.json`의 `bones` 16개와 `sheet.png`의 자세는 나눈 조각이 잘 움직이는지 보려고 임시로 만든 거예요. 실제 리깅은 이 프로젝트 범위가 아니라서, 리깅 도구에서 뼈를 새로 잡으세요.
+- **확인용 (테스트):** `rig.json`의 `bones` 16개와 `sheet.png`의 자세는 나눈 조각이 잘 움직이는지 보려고 임시로 만든 거예요. 실제 리깅은 리깅 도구에서 뼈를 새로 잡으세요(관절 모델 계획: [rigging_plan/](rigging_plan/)).
 - 만든 스크립트: `examples/miku/rig/build_v2.py`, `v2_sheet.py`, `hole_diag.py`. 작업 폴더의 중간 결과(`seethrough_test/...`)를 읽어서 저장소에서는 그대로 돌아가지 않아요 (형식 참고용).
 
 ![v2 확인 시트](../examples/miku/final_v2/sheet.png)

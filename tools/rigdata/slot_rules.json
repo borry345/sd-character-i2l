@@ -1,0 +1,134 @@
+{
+ "_설명": [
+  "소녀전선 chibi 슬롯 이름 → 우리 라벨. 위에서부터 처음 맞는 규칙을 써요 (이름은 소문자로 바꿔 비교, 정규식 전체 일치).",
+  "{side}는 GFL 이름의 L/R(캐릭터 본인 기준)을 우리 이름(그림 기준 l/r)으로 바꾼 것: GFL L → r, GFL R → l. z_(左) → r, y_(右) → l.",
+  "{seg}는 팔다리 번호: 0·1 = upper, 2 = lower, 3 이상 = hand(팔, 그 쪽 손 슬롯이 따로 없을 때) / lower(다리).",
+  "세트마다 고칠 것은 slot_overrides.json 에 적어요.",
+  "못 맞으면 끝의 's'+숫자(그림자·보조 조각, 예: legLs2, faceS1)를 떼고 한 번 더 찾아요.",
+  "'head'는 세트 대부분에서 둥근 머리카락 덩어리라 back_hair. 얼굴 피부인 세트(FNC)는 slot_overrides.json 에서 바꿔요.",
+  "팔 슬롯 없이 hand 번호로만 팔을 나눈 쪽(3개 이상)은 뼈 깊이로 정해요: 가장 얕은 것 = 상완, 가장 깊은 것 = 손, 나머지 = 하박.",
+  "사용자 결정 (2026-12-03): 옆머리 따로, 트윈테일·묶은 머리(tail_hair) 따로, 몸통과 치마는 torso 하나로, 무기 따로.",
+  "못 맞으면 차례로 다시 찾아요: '-'·'_' 지우기 → 끝 's'+숫자 떼기 → 앞 글자 하나(a·b·c·h·q, 변형 표시) 떼기.",
+  "legf·legb(앞·뒤 다리)는 f → l, b → r 로 임시로 두고 위치로 좌우를 다시 정해요."
+ ],
+ "labels": {
+  "ignore": "무시 (그림자)",
+  "headwear": "모자·머리 장식",
+  "front_hair": "앞머리",
+  "side_hair": "옆머리",
+  "back_hair": "뒷머리",
+  "tail_hair": "트윈테일·묶은 머리",
+  "face": "얼굴",
+  "eye_l": "눈 (그림 왼쪽)",
+  "eye_r": "눈 (그림 오른쪽)",
+  "eyes_both": "두 눈 (한 슬롯에 두 눈)",
+  "mouth": "입",
+  "torso": "몸통·옷 (치마 포함)",
+  "arm_upper_l": "상완 l",
+  "arm_upper_r": "상완 r",
+  "arm_lower_l": "하박 l",
+  "arm_lower_r": "하박 r",
+  "hand_l": "손 l",
+  "hand_r": "손 r",
+  "leg_upper_l": "허벅지 l",
+  "leg_upper_r": "허벅지 r",
+  "leg_lower_l": "종아리·발 l",
+  "leg_lower_r": "종아리·발 r",
+  "accessory": "소품 (가방·리본 등)",
+  "weapon": "무기"
+ },
+ "rules": [
+  [
+   "shadow\\d*",
+   "ignore"
+  ],
+  [
+   "gun.*|guns\\d*|qiang|ammo|zidan|load|sheild[lr]|shield[lr]|q_zhijia|sheild|shiedl|shield|blade\\d*|canon\\w*",
+   "weapon"
+  ],
+  [
+   "cap|hat\\d*|headwear\\d*|headitem|hairitem.*|flower|fadai|headitem[lr]|ear[lr]|erzao[lr]|[lr]ld\\d*|cap\\d*|bcap|capq|hat[fbrl]\\d*|maozi\\w*|helmet|headdress\\d*|headitem\\d*|hairtie|ear\\d*|hairear[lr]|glass(es)?|mask|hua\\d*",
+   "headwear"
+  ],
+  [
+   "face|lian|face\\d+|facesl?",
+   "face"
+  ],
+  [
+   "(?P<s>[lr])eye\\d*|eye(?P<s2>[lr])\\d*",
+   "eye_{side}"
+  ],
+  [
+   "mouth\\d*|moth",
+   "mouth"
+  ],
+  [
+   "hairf.*|hiarf.*|liuhai|hairt|haurt|bangs\\d*|hairt\\d+|hairtr|hairtl",
+   "front_hair"
+  ],
+  [
+   "plait[lr]\\d*|hair_bianzi|mawei\\w*|horsetail\\w*|ponytail\\w*",
+   "tail_hair"
+  ],
+  [
+   "hairm.*|lex\\d*|lexback|hairc(?:left|right)_\\d+|hair[lr]\\d*|hairs[lr]\\d*|lex[lrb]\\d*",
+   "side_hair"
+  ],
+  [
+   "hairb.*|hairback|hair|h_toufa|head|headback|hiarb\\w*",
+   "back_hair"
+  ],
+  [
+   "(?P<s>[lr])arm(?P<n>\\d)|arm(?P<s2>[lr])(?P<n2>\\d)s?",
+   "arm_{seg}_{side}"
+  ],
+  [
+   "arm(?P<ud>up|dn)_(?P<w>left|right)",
+   "arm_{seg}_{side}"
+  ],
+  [
+   "(?P<z>[zy])_dabi",
+   "arm_upper_{side}"
+  ],
+  [
+   "(?P<z>[zy])_xiaobi",
+   "arm_lower_{side}"
+  ],
+  [
+   "(?P<s>[lr])hand\\w*|hand_(?P<w>left|right)|(?P<z>[zy])_shou|hand(?P<s2>[lr])\\d*",
+   "hand_{side}"
+  ],
+  [
+   "(?P<s>[lr])leg(?P<n>\\d)|leg(?P<s2>[lr])(?P<n2>\\d)?s?",
+   "leg_{seg}_{side}"
+  ],
+  [
+   "leg(?P<fb>[fb])(?P<n>\\d)",
+   "leg_{seg}_{side}"
+  ],
+  [
+   "leg(?P<ud>up|dn)_(?P<w>left|right)",
+   "leg_{seg}_{side}"
+  ],
+  [
+   "(?P<z>[zy])_datui",
+   "leg_upper_{side}"
+  ],
+  [
+   "(?P<z>[zy])_xiaotui",
+   "leg_lower_{side}"
+  ],
+  [
+   "bodyu?|bodyt|bodys.*|bodya[lr]|shenti|necks?|waitao|[yh]_yiling|body[lrb]|coat[lrbs]*|clothes\\d*|skirt\\d*|skrit\\d*|qunzi\\w*|yifu\\w*|coat\\d*|coatf|cloak\\d*|mbody|body\\d+|bodyuf|bodyf",
+   "torso"
+  ],
+  [
+   "bodyd[lr]?|wear[blr]?\\d*|hem[lrb]|skirt\\d*|skrit\\d*|qunzi\\w*|yifu\\w*|coat\\d*|coatf|cloak\\d*|mbody|body\\d+|bodyuf|bodyf",
+   "torso"
+  ],
+  [
+   "bag.*|bow|bbow|tie.*|strap.*|belt|beibao|knapsack|package|string|yaodai|yidai|h_piaodai|[lr]?legitem|legitem|item\\d*|bodyitem|[lr]armitem|bowknot|weiba|weijing\\d*|gbbandai|line\\d*|yt|jd|mt|lw|tuzi\\d*|bow\\d+|wing[lr]?\\d*|bodyitem\\d*",
+   "accessory"
+  ]
+ ]
+}

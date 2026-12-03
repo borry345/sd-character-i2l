@@ -1,0 +1,63 @@
+{
+ "_설명": "세트 → {슬롯 이름: 라벨}. 규칙보다 먼저 쓰고, 위치·뼈 깊이로 바꾸지 않아요(그림 기준 l/r 로 적기). 확인 시트(_slots/)와 슬롯만 따로 그린 그림을 보고 정했어요.",
+ "FNC": {
+  "head": "face"
+ },
+ "OTs-44 costume1": {
+  "R": "headwear",
+  "L": "headwear",
+  "wazi": "leg_lower_l"
+ },
+ "K3": {
+  "Y_jianjia": "accessory"
+ },
+ "M2 C": {
+  "Group": "torso",
+  "arml0": "hand_r",
+  "hairBL": "tail_hair",
+  "hairBR": "tail_hair"
+ },
+ "SR-3MP costume1": {
+  "hair1": "side_hair",
+  "hair2": "side_hair",
+  "hair3": "front_hair",
+  "hair4": "front_hair",
+  "hair5": "front_hair"
+ },
+ "RFB costume2": {
+  "L": "side_hair",
+  "R": "side_hair"
+ },
+ "Contender": {
+  "legLS": "leg_lower_r",
+  "legRS": "leg_lower_l"
+ },
+ "ST AR-15 costume2": {
+  "legRs": "leg_lower_l",
+  "legLs2": "leg_lower_r",
+  "faceS2": "accessory",
+  "hairBs": "headwear",
+  "hairB2": "tail_hair"
+ },
+ "Type 95 costume2": {
+  "hiarFRs1": "headwear",
+  "hiarFRs2": "headwear"
+ },
+ "Mk48": {
+  "hairFLs": "headwear",
+  "hairBs": "headwear",
+  "hairBT": "headwear",
+  "hairBD": "tail_hair"
+ },
+ "MP40": {
+  "Reye1": "eyes_both",
+  "Reye2": "eyes_both"
+ },
+ "M14 costume1": {
+  "hairBL": "tail_hair",
+  "hairBR": "tail_hair"
+ },
+ "Negev costume1": {
+  "lex5": "tail_hair"
+ }
+}
