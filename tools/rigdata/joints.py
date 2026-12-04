@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -62,6 +63,14 @@ def ancestors(bone: str, parent: dict[str, str | None]) -> list[str]:
     return out
 
 
+def linked(up: str, down: str, parent: dict[str, str | None]) -> bool:
+    """사슬로 이어졌는가: up 이 down 의 조상이거나, down 이 IK 목표 뼈(이름에 ik 가 든 조상) 아래에 있음.
+    Arknights 일부 세트는 손 뼈가 하박 아래가 아니라 F_L_Arm_IK 같은 IK 목표 아래에 있어요. 이때 손 위치는
+    IK 로 하박 끝에 맞춰지므로 사슬로 인정하고, 관절-부위 거리 검사(near)는 그대로 해요."""
+    anc = ancestors(down, parent)
+    return up in anc or any(re.search(r"(^|_)ik(_|\d|$)", b.lower()) for b in [down] + anc)
+
+
 def pick_bone(slots: list[dict], how: str, depth: dict[str, int]) -> dict:
     if how == "largest":
         return max(slots, key=lambda s: s["label_pixels"])
@@ -80,7 +89,7 @@ def choose_chains(slots: list[dict], labels: dict[str, str], depth: dict[str, in
             continue
         best = None
         for combo in itertools.product(*cands):
-            if all(a["bone"] in ancestors(b["bone"], parent) for a, b in zip(combo, combo[1:])):
+            if all(linked(a["bone"], b["bone"], parent) for a, b in zip(combo, combo[1:])):
                 key = tuple(depth[c["bone"]] for c in combo) + tuple(-c["label_pixels"] for c in combo)
                 if best is None or key < best[0]:
                     best = (key, combo)
@@ -122,7 +131,7 @@ def set_joints(pdir: Path, labels: dict[str, str]) -> dict:
         if not all(j in src for j in ch):
             checks["chain:" + ch[0]] = {"ok": False, "why": "관절 없음"}
             continue
-        ok = all(src[a]["bone"] in ancestors(src[b]["bone"], parent) for a, b in zip(ch, ch[1:]))
+        ok = all(linked(src[a]["bone"], src[b]["bone"], parent) for a, b in zip(ch, ch[1:]))
         checks["chain:" + ch[0]] = {"ok": ok, "bones": [src[j]["bone"] for j in ch]}
     H = joints["ground"][1] - joints["head"][1] if "head" in joints else None
     for j, d in near.items():

@@ -2,7 +2,7 @@
 
 캐릭터 그림 한 장을 **리깅할 수 있게 나눈 레이어**(PSD + PNG)로 만드는 도구 모음이에요.
 레이어 나누기 1~9단계의 뼈·자세는 나눔 확인용 테스트예요. 그렇게 적으세요.
-게임 에셋(Spine)으로 **마스크 모델과 관절 모델**을 학습하는 일이 새로 범위에 들어왔어요. 계획과 지킬 조건은 `docs/rigging_plan/`에 있어요(INTENT, PLAN, HANDOFF, 흐름 정리는 PIPELINE, 데이터 정리는 DATA). 메시·가중치·내보내기는 Stretchy Studio에 맡겨요.
+게임 에셋(Spine)으로 **마스크 모델과 관절 모델**을 학습하는 일이 새로 범위에 들어왔어요. 계획과 지킬 조건은 `docs/rigging_plan/`에 있어요(INTENT, PLAN, HANDOFF, 흐름 정리는 PIPELINE, 모델 선정·실험 기록은 MODELS, 데이터 정리는 DATA). 새 모델을 학습하면 MODELS.md 의 실험 기록 표에 한 줄 추가하세요.. 메시·가중치·내보내기는 Stretchy Studio에 맡겨요.
 - 추출한 에셋과 거기서 만든 데이터는 **저장소 밖**에 두세요. 위치는 환경 변수 `I2L_RIGDATA`(만든 데이터)와 `I2L_ASSETS`(받은 에셋)로 정해요. `result/`·`webui_projects/`에도 넣지 마세요.
 - 게임 에셋으로 이미지 생성 모델(See-through 등)은 학습하지 않아요.
 

@@ -6,7 +6,9 @@
   "팔다리 마디는 뼈 규칙으로 정해요 (Arknights 는 뼈 이름이 F_L_Arm, F_L_Forearm, F_L_Hand, F_R_Thigh 처럼 표준화돼 있음).",
   "{legseg}: 다리 'leg' 뼈. 같은 쪽에 thigh 뼈가 있으면 종아리(lower), 없으면 허벅지(upper) — 세트마다 Leg 의 뜻이 달라서.",
   "좌우는 이름 기준이 아니라 위치로 다시 정해요 (slot_map.resolve_sides).",
-  "동물 꼬리(tail)와 머리 뼈 아래의 애매한 조각은 일부러 비워요 → 학습에서 무시."
+  "동물 꼬리(tail)와 머리 뼈 아래의 애매한 조각은 일부러 비워요 → 학습에서 무시.",
+  "hair_names: 이름으로 위치를 알 수 없는 머리카락 조각(F_Hair_A 등)은 그리는 순서로 정해요 — 얼굴보다 뒤 = 뒷머리, 앞이면 얼굴 가운데에서 옆으로 0.35(얼굴 높이 = 1) 넘게 떨어지면 옆머리, 아니면 앞머리.",
+  "팔 번호: Arm_1 = 상완, Arm_2 이상 = 하박. forearm 오타(Forearmn) 포함."
  ],
  "labels": {
   "ignore": "무시 (그림자)",
@@ -35,31 +37,108 @@
   "weapon": "무기"
  },
  "rules": [
-  ["(?:[fbc]_)?shadow.*", "ignore"],
-  [".*(weapon|weaon|gun|rifle|pistol|sword|blade|katana|shield|spear|lance|staff|knife|dagger|axe|hammer|scythe|shovel|arrow|crossbow|cannon).*", "weapon"],
-  [".*(ponytail|twintail|twin_tail|pigtail|braid|plait).*", "tail_hair"],
-  [".*(^|_)(hat|cap|helmet|hood|crown|headband|headwear|headdress|hairpin|hairclip|hair_clip|hairtie|hair_tie|hair_tape|hair_tapebow|tapebow|hairband|glasses|goggles?|mask|horns?|halo|antenna|ears?)(_.*|\\d*)", "headwear"],
-  ["(?:[fbc]_)?(?P<s>[lr])_.*(eye|brow|lash|lid|iris|pupil|white|ball|highlight).*", "eye_{side}"],
-  ["(?:[fbc]_)?.*(eye|brow|lash|lid|iris|pupil).*_(?P<s2>[lr])(_.*|\\d*)", "eye_{side}"],
-  [".*(eye|brow|lash|iris|pupil).*", "eyes_both"],
-  [".*(mouth|lip|teeth|tooth|tongue).*", "mouth"],
-  ["(?:[fbc]_)?(face|head|cheek|blush|nose|blusher)(_.*|\\d*)", "face"],
-  [".*(front_?hair|bangs?|fringe)(_.*|\\d*)", "front_hair"],
-  [".*(back_?hair|hair_?back|hairb|b_hair)(_.*|\\d*)", "back_hair"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(hair|temple|sideburn).*|(?:[fbc]_)?(hair|temple|sideburn)_(?P<s2>[lr])(_.*|\\d*)|.*(temple|sideburn|side_?hair).*", "side_hair"],
-  [".*(necklace|belt|bag|strap|chain|watch|phone|card|idcard|badge|pouch|book|toolring|tape|earring|string|bell|flower|ribbon|bow|bowknot|newspaper|umbrella|bottle|cup|toy|doll|plush|tag|key|kudai|work).*", "accessory"],
-  [".*(body|chest|waist|hip|belly|torso|neck|collar|coat|jacket|dress|skirt|apron|shirt|cloth|cloak|cape|vest|sweater|hoodie|scarf|tie|robe|kimono|uniform|blouse|pants|shorts|trousers).*", "torso"]
+  [
+   "(?:[fbc]_)?shadow.*",
+   "ignore"
+  ],
+  [
+   ".*(weapon|weaon|gun|rifle|pistol|sword|blade|katana|shield|spear|lance|staff|knife|dagger|axe|hammer|scythe|shovel|arrow|crossbow|cannon).*",
+   "weapon"
+  ],
+  [
+   ".*(ponytail|twintail|twin_tail|pigtail|braid|plait).*",
+   "tail_hair"
+  ],
+  [
+   ".*(^|_)(hat|cap|helmet|hood|crown|headband|headwear|headdress|hairpin|hairclip|hair_clip|hairtie|hair_tie|hair_tape|hair_tapebow|tapebow|hairband|glasses|goggles?|mask|horns?|halo|antenna|ears?)(_.*|\\d*)",
+   "headwear"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_.*(eye|brow|lash|lid|iris|pupil|white|ball|highlight).*",
+   "eye_{side}"
+  ],
+  [
+   "(?:[fbc]_)?.*(eye|brow|lash|lid|iris|pupil).*_(?P<s2>[lr])(_.*|\\d*)",
+   "eye_{side}"
+  ],
+  [
+   ".*(eye|brow|lash|iris|pupil).*",
+   "eyes_both"
+  ],
+  [
+   ".*(mouth|lip|teeth|tooth|tongue).*",
+   "mouth"
+  ],
+  [
+   "(?:[fbc]_)?(face|head|cheek|blush|nose|blusher)(_.*|\\d*)",
+   "face"
+  ],
+  [
+   ".*(front_?hair|fronthair\\w*|bangs?|fringe|ahoge)(_.*|\\d*)",
+   "front_hair"
+  ],
+  [
+   ".*(back_?hair|hair_?back|hairb|b_hair|b_head)(_.*|\\d*)",
+   "back_hair"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(hair|temple|sideburn).*|(?:[fbc]_)?(hair|temple|sideburn)_(?P<s2>[lr])(_.*|\\d*)|.*(temple|sideburn|side_?hair).*",
+   "side_hair"
+  ],
+  [
+   ".*(necklace|belt|bag|strap|chain|watch|phone|card|idcard|badge|pouch|book|toolring|tape|earring|string|bell|flower|ribbon|bow|bowknot|newspaper|umbrella|bottle|cup|toy|doll|plush|tag|key|kudai|work|annex|ring|chair|bear|fox|box|bike|skateboard|cloud|telescope|guitar|ball|basket|flag|lantern|pillow|blanket).*",
+   "accessory"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(shoes?|boots?|socks?|stockings?)(_.*|\\d*)|(?:[fbc]_)?(shoes?|boots?|socks?|stockings?)_(?P<s2>[lr])(_.*|\\d*)",
+   "leg_lower_{side}"
+  ],
+  [
+   ".*(body|chest|waist|hip|belly|torso|neck|collar|coat|jacket|dress|skirt|apron|shirt|cloth|cloak|cape|vest|sweater|hoodie|scarf|tie|robe|kimono|uniform|blouse|pants|shorts|trousers).*",
+   "torso"
+  ]
  ],
  "bone_rules": [
-  [".*(weapon|gun|sword|blade|shield|spear|staff).*", "weapon"],
-  [".*tail.*", "stop"],
-  ["(?:[fbc]_)?(head|face|neck_?head).*", "stop"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(forearm|lowerarm|elbow)(_.*|\\d*)|(?:[fbc]_)?(forearm|lowerarm)_(?P<s2>[lr])(_.*|\\d*)", "arm_lower_{side}"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(hand|handclose|handhold|fingers?|thumb|fist|palm|wrist)(_.*|\\d*)|(?:[fbc]_)?(hand|fingers?|thumb|fist|palm)_(?P<s2>[lr])(_.*|\\d*)", "hand_{side}"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(arm|upperarm|upper_arm|shoulder|sleeve)(_.*|\\d*)|(?:[fbc]_)?(arm|upperarm|shoulder|sleeve)_(?P<s2>[lr])(_.*|\\d*)", "arm_upper_{side}"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(thigh)(_.*|\\d*)|(?:[fbc]_)?(thigh)_(?P<s2>[lr])(_.*|\\d*)", "leg_upper_{side}"],
-  ["(?:[fbc]_)?(?P<s>[lr])_(calf|shin|knee|foot|feet|shoe|boot|toe|ankle)(_.*|\\d*)|(?:[fbc]_)?(calf|shin|foot|shoe|boot|toe)_(?P<s2>[lr])(_.*|\\d*)", "leg_lower_{side}"],
-  ["(?:[fbc]_)?(?P<s>[lr])_leg(_.*|\\d*)|(?:[fbc]_)?leg_(?P<s2>[lr])(_.*|\\d*)", "leg_{legseg}_{side}"],
-  ["(?:[fbc]_)?(body|chest|waist|hip|spine|belly|pelvis|torso|neck)(_.*|\\d*)", "torso"]
- ]
+  [
+   ".*(weapon|gun|sword|blade|shield|spear|staff).*",
+   "weapon"
+  ],
+  [
+   ".*tail.*",
+   "stop"
+  ],
+  [
+   "(?:[fbc]_)?(head|face|neck_?head).*",
+   "stop"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(forearm\\w*|lowerarm\\w*|elbow)(_.*|\\d*)|(?:[fbc]_)?(forearm\\w*|lowerarm\\w*)_(?P<s2>[lr])(_.*|\\d*)|(?:[fbc]_)?(?P<s3>[lr])_arm_?[2-9](_.*)?|(?:[fbc]_)?arm_(?P<s4>[lr])_?[2-9](_.*)?",
+   "arm_lower_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(hand|handclose|handhold|fingers?|thumb|fist|palm|wrist)(_.*|\\d*)|(?:[fbc]_)?(hand|fingers?|thumb|fist|palm)_(?P<s2>[lr])(_.*|\\d*)",
+   "hand_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(arm|upperarm|upper_arm|shoulder|sleeve)(_.*|\\d*)|(?:[fbc]_)?(arm|upperarm|shoulder|sleeve)_(?P<s2>[lr])(_.*|\\d*)",
+   "arm_upper_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(thigh)(_.*|\\d*)|(?:[fbc]_)?(thigh)_(?P<s2>[lr])(_.*|\\d*)",
+   "leg_upper_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_(calf|shin|knee|foot|feet|shoe|boot|toe|ankle)(_.*|\\d*)|(?:[fbc]_)?(calf|shin|foot|shoe|boot|toe)_(?P<s2>[lr])(_.*|\\d*)",
+   "leg_lower_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(?P<s>[lr])_leg(_.*|\\d*)|(?:[fbc]_)?leg_(?P<s2>[lr])(_.*|\\d*)",
+   "leg_{legseg}_{side}"
+  ],
+  [
+   "(?:[fbc]_)?(body|chest|waist|hip|spine|belly|pelvis|torso|neck)(_.*|\\d*)",
+   "torso"
+  ]
+ ],
+ "hair_names": "(?:[fbc]_)?(.*_)?(hair|hiar|hai|touf\\w*|toufa)(_.*|\\d*)"
 }

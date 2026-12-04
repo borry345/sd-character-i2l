@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "rigdata"))
-from slot_map import compile_rules, fix_chain_order, map_by_bone, map_slot, resolve_sides, split_hand_chains, tail_by_shape  # noqa: E402
+from slot_map import compile_rules, fix_chain_order, hair_by_order, map_by_bone, map_slot, resolve_sides, split_hand_chains, tail_by_shape  # noqa: E402
 
 RULES = compile_rules(json.loads((Path(__file__).resolve().parent.parent / "tools" / "rigdata" / "slot_rules.json")
                                  .read_text(encoding="utf-8"))["rules"])
@@ -151,6 +151,15 @@ class ArknightsRulesTest(unittest.TestCase):
         self.assertIsNone(b("F_Hair_A"))                  # 머리 뼈에서 멈춤
         self.assertIsNone(b("F_Tail1"))                   # 동물 꼬리
         self.assertEqual(b("F_Chest"), "torso")
+
+
+class HairByOrderTest(unittest.TestCase):
+    def test_order_and_side(self):
+        face = (100.0, 200.0, 500.0)
+        draw = {"back": 1, "front": 9, "side": 8}
+        geom = {"back": (80, 260, 500), "front": (80, 150, 510), "side": (120, 240, 430)}
+        out = hair_by_order(["back", "front", "side"], draw, geom, 5, face)
+        self.assertEqual(out, {"back": "back_hair", "front": "front_hair", "side": "side_hair"})
 
 
 if __name__ == "__main__":

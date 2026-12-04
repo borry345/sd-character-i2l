@@ -2,7 +2,7 @@
 
 작성: 2026-12-03
 
-**처음 읽을 문서: [PIPELINE.md](PIPELINE.md)** (워크플로우·결정·결과·dorm 유의점). 데이터 위치·형식·학습 값은 [DATA.md](DATA.md).
+**처음 읽을 문서: [PIPELINE.md](PIPELINE.md)** (워크플로우·파이프라인). 모델 선정과 모든 실험 결과는 [MODELS.md](MODELS.md), 데이터 위치·형식·학습 값은 [DATA.md](DATA.md).
 
 ## 지금 상태 (2026-12-03 갱신)
 - 에셋: 소녀전선 chibi, Spine 2.1.17 (세트 708개, `rendered` 1269개). 위치는 `CLAUDE.local.md`의 `I2L_ASSETS`, 만든 데이터는 `I2L_RIGDATA`(저장소 밖).

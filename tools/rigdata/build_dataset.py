@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import zlib
 from pathlib import Path
@@ -36,7 +37,10 @@ JOINT_NAMES = list(JOINTS)
 
 
 def character(name: str) -> str:
-    return name.split(" ")[0]
+    """같은 캐릭터의 다른 옷·스킨이 학습과 검증에 섞이지 않게 묶는 이름.
+    소녀전선: 세트 이름의 첫 낱말 ('M14 costume1' → 'M14'), Arknights: 'build_char_002_amiya_epoque#4' → 'char_002_amiya'."""
+    m = re.match(r"(?:build_)?(char_\d+_[a-z0-9]+)", name)
+    return m.group(1) if m else name.split(" ")[0]
 
 
 def split_of(name: str) -> str:

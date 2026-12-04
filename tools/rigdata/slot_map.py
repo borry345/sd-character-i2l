@@ -39,6 +39,10 @@ def map_slot(name: str, rules: list, hand_sides: set[str]) -> str | None:
     return None
 
 
+def clean_name(name: str) -> str:
+    return re.sub(r"[\x00-\x1f\x7f]", "", name.lower()).strip()
+
+
 def name_variants(low: str) -> list[str]:
     """찾아볼 이름 차례: 그대로 → '-'·'_' 지우기 → 끝 's'+숫자 떼기 → 앞 글자 하나(a·b·c·h·q) 떼기."""
     low = re.sub(r"[\x00-\x1f\x7f]", "", low).strip()  # 일부 dorm 뼈대는 이름 앞에 제어 문자(\x7f)가 붙어 있음
@@ -179,7 +183,7 @@ def map_by_bone(bone: str, parent: dict[str, str | None], rules: list, bone_name
             if tmpl == "stop":
                 return None
             g = {k: v for k, v in mm.groupdict().items() if v is not None}
-            raw = g.get("s") or g.get("s2")
+            raw = g.get("s") or g.get("s2") or g.get("s3") or g.get("s4")
             side = SIDE.get(raw) if raw else None
             if "{side}" in tmpl and side is None:
                 return None
@@ -190,6 +194,26 @@ def map_by_bone(bone: str, parent: dict[str, str | None], rules: list, bone_name
             return lab
         b = parent.get(b)
     return None
+
+
+HAIR_SIDE = 0.35  # 얼굴 앞에 그려진 머리카락 조각: 얼굴 가운데에서 옆으로 이만큼(얼굴 높이 = 1) 넘으면 옆머리
+
+
+def hair_by_order(names: list[str], draw: dict[str, int], geom: dict, face_draw: int,
+                  face: tuple[float, float, float]) -> dict[str, str]:
+    """이름으로 위치를 알 수 없는 머리카락 조각 → 앞/옆/뒷머리. 얼굴보다 뒤에 그리면 뒷머리,
+    앞이면 얼굴 가운데에서 옆으로 HAIR_SIDE 넘게 떨어지면 옆머리, 아니면 앞머리."""
+    ftop, fbot, fcx = face
+    fh = max(1.0, fbot - ftop)
+    out = {}
+    for n in names:
+        if n not in geom or geom[n] is None:
+            continue
+        if draw[n] < face_draw:
+            out[n] = "back_hair"
+        else:
+            out[n] = "side_hair" if abs(geom[n][2] - fcx) / fh > HAIR_SIDE else "front_hair"
+    return out
 
 
 def bone_depths(bones: list[dict]) -> dict[str, int]:
@@ -223,6 +247,7 @@ def main() -> int:
     cfg = json.loads((HERE / args.rules).read_text(encoding="utf-8"))
     rules = compile_rules(cfg["rules"])
     bone_rules = compile_rules(cfg.get("bone_rules", []))
+    hair_rx = re.compile(cfg["hair_names"]) if cfg.get("hair_names") else None
     over_p = HERE / args.overrides
     overrides = json.loads(over_p.read_text(encoding="utf-8")) if over_p.is_file() else {}
     ex_p = root / "exclude.json"
@@ -278,6 +303,12 @@ def main() -> int:
         chains += [f"{name} / {x}" for x in sides]
         # 트윈테일·묶은 머리: 뒷머리 조각 중 얼굴 아래로 내려오고 옆으로 떨어진 것 (이름으로는 거의 못 찾음)
         faces = [k for k, v in m.items() if v["label"] == "face" and geom.get(k)]
+        if faces and hair_rx is not None:  # 위치를 알 수 없는 머리카락 조각 (Arknights F_Hair_A 등)
+            fk = max(faces, key=lambda k: pos[k][1])
+            draw = {s["name"]: s["draw"] for s in slots}
+            cand = [k for k, v in m.items() if v["label"] == "?" and hair_rx.fullmatch(clean_name(k))]
+            for k, lab in hair_by_order(cand, draw, geom, draw[fk], geom[fk]).items():
+                m[k].update(label=lab, how="hair_order")
         if faces:
             fk = max(faces, key=lambda k: pos[k][1])
             cur = {k: v["label"] for k, v in m.items() if v["how"] != "override"}

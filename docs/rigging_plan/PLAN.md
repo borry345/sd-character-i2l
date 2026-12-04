@@ -304,6 +304,20 @@ foreach ($i in 0..5) { Start-Process env\Scripts\python.exe "tools\rigdata\gfl_e
 - 에셋: `get-game-asset-ak` (`I2L_AK_ASSETS`), build(기반시설 = 숙소) 980세트, Spine 3.8, 원본 렌더 전부 있음. 거의 정면이라 두 팔이 다 보이고, Relax(서 있기)·Sit·Sleep·Move·Interact 가 우리 동작 목록과 겹쳐요. 동물 귀·꼬리가 많아요.
 - 추출 `tools/rigdata/ak_extract.py` / `.js`: 원본 렌더러(spine-ts 3.8)를 그대로 써서 setup = Default 0번, wait0 = Relax 0번(슬롯별 그림), 동작마다 고르게 8장. 원본 렌더와 **최대 차이 0**(시험 4세트 126검사). 애니메이션 프레임의 라벨 지도는 브라우저 안에서 계산(느린 방식과 40프레임 결과가 픽셀 단위로 같음을 확인).
 - 대응표 `slot_rules_ak.json`: 이름 규칙 + **뼈 조상 규칙**(팔다리 마디는 F_L_Arm·F_L_Forearm·F_L_Hand·F_R_Thigh 같은 표준 뼈 이름으로). `Leg` 는 같은 쪽에 Thigh 뼈가 있으면 종아리, 없으면 허벅지. 동물 꼬리는 비움.
+```powershell
+# I2L_AK_ASSETS = get-game-asset-ak, I2L_RIGDATA = rig-data-ak
+foreach ($i in 0..5) { Start-Process env\Scripts\python.exe "tools\rigdata\ak_extract.py --all --shard $i/6" }
+& env\Scripts\python.exe tools\rigdata\gfl_check.py --assets $env:I2L_AK_ASSETS --no-images
+& env\Scripts\python.exe tools\rigdata\slot_map.py --rules slot_rules_ak.json --overrides none.json
+& env\Scripts\python.exe tools\rigdata\joints.py --pose setup
+& env\Scripts\python.exe tools\rigdata\build_dataset.py --anims Relax --name relax
+```
+- 추출 980세트, 실패 0. 검사 **40,952개 중 실패 39개(14세트, 1.4%)**: 빛 효과(가산 블렌드) 합성 근사 7, 뼈 좌표 4, 일반 블렌드인데 합성 PSNR 미달 2(mostma, alanna — 원인 미확인), 1픽셀 차이 1(svrash summer#4). 원본 렌더 일치는 3만 9천여 장 중 1장만 달라요. 기준은 그대로, 세트를 뺌.
+- 대응표: 이름 없는 픽셀 18.9% → **7.5%**. 남던 것의 대부분이 위치를 알 수 없는 머리카락 조각(`F_Hair_A` 등) → **그리는 순서로**: 얼굴보다 뒤 = 뒷머리, 앞이면 얼굴 가운데에서 옆으로 0.35 넘게 = 옆머리, 아니면 앞머리 (`slot_map.hair_by_order`, 규칙 파일의 `hair_names` 가 있을 때만 → GFL 결과는 그대로). 신발·부속품(annex)·안경·소품 이름도 추가. 무작위 18세트(seed 3) 시트로 확인(`_map/gallery_sample_seed3.png`).
+- 관절: 처음 569/980 → **603/980**. 고친 것: 뼈 이름 오타(`Forearmn`), 번호 팔(`Arm_1` = 상완, `Arm_2+` = 하박), **IK 목표 뼈 아래의 손**(`F_L_Arm_IK` → 손 위치는 IK 로 하박 끝에 맞춰지므로 사슬로 인정, 관절-부위 거리 검사는 그대로, `joints.linked`).
+- 학습/검증 나누기: 캐릭터 이름을 Arknights 형식에서도 뽑게 고침(`build_char_002_amiya_epoque#4` → `char_002_amiya`). 처음엔 스킨마다 다른 캐릭터로 묶여 같은 캐릭터가 학습·검증에 섞일 뻔했어요. 315명 중 섞인 캐릭터 0, 검증 33명.
+- **Relax 데이터셋: 499세트, 3,992장** (학습 448세트 / 검증 51세트). 뺀 세트: 관절 372, 얼굴·눈 없음 55, 이름 없는 픽셀 40, 검사 14.
+- 합쳐 학습용 목록: `merge_index.py` → `index_ak_dorm.json` (Arknights Relax + 소녀전선 dorm wait, 7,664장).
 
 ### 다음 개선 후보 (데이터 쪽)
 1. **트윈테일:** 이름 대신 뼈 구조로 찾기(머리 뼈 아래로 길게 이어진 머리카락 뼈 사슬 = 묶은 머리). 규칙을 만들면 라벨 모음 시트로 확인.
