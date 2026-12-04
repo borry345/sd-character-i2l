@@ -27,7 +27,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from joints import JOINTS  # noqa: E402
-from rigcommon import env_path  # noqa: E402
+from rigcommon import env_path, set_dirs  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MAX_UNKNOWN = 0.20  # 못 붙인 슬롯은 학습에서 무시(255)라 틀린 정답이 되지 않음. 너무 많으면 정답이 빈약해서 뺌
@@ -60,12 +60,14 @@ def make_lut(info: dict, slot_labels: dict[str, str], classes: list[str]) -> lis
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", help="기본 I2L_RIGDATA")
+    ap.add_argument("--anims", nargs="*", help="이 애니메이션의 프레임만 (기본 자세·wait0 은 뺌). 없으면 모든 자세")
+    ap.add_argument("--name", default="", help="결과 파일 이름 꼬리: _dataset/index<_name>.json")
     args = ap.parse_args()
     root = env_path("I2L_RIGDATA", args.out) / "gfl"
     mapping = json.loads((root / "_map" / "mapping.json").read_text(encoding="utf-8"))["sets"]
     jres = json.loads((root / "_joints" / "setup" / "joints.json").read_text(encoding="utf-8"))["sets"]
     dirs = {json.loads((p / "extract.json").read_text(encoding="utf-8"))["set"]: p
-            for p in root.iterdir() if p.name.endswith("__normal") and (p / "extract.json").is_file()}
+            for p in set_dirs(root)}
     classes = class_list()
     check = json.loads((root / "_check" / "report.json").read_text(encoding="utf-8"))["sets"]
     samples, rejected = [], {}
@@ -98,7 +100,10 @@ def main() -> int:
             continue
         bones = {j: jr["source"][j]["bone"] for j in JOINT_NAMES}
         ex = json.loads((sdir / "extract.json").read_text(encoding="utf-8"))
-        pose_dirs = [p for p in ("setup", "wait0") if (sdir / p / "info.json").is_file()] +             [f["dir"] for f in ex.get("frames", [])]
+        if args.anims:
+            pose_dirs = [f["dir"] for f in ex.get("frames", []) if f["anim"] in args.anims]
+        else:
+            pose_dirs = [p for p in ("setup", "wait0") if (sdir / p / "info.json").is_file()] +                 [f["dir"] for f in ex.get("frames", [])]
         for pd in pose_dirs:
             info = json.loads((sdir / pd / "info.json").read_text(encoding="utf-8"))
             bimg = {b["name"]: b["img"] for b in info["bones"]}
@@ -110,12 +115,14 @@ def main() -> int:
             })
     odir = root / "_dataset"
     odir.mkdir(exist_ok=True)
-    (odir / "index.json").write_text(json.dumps(
+    fname = f"index{'_' + args.name if args.name else ''}.json"
+    (odir / fname).write_text(json.dumps(
         {"classes": classes, "joints": JOINT_NAMES, "samples": samples, "rejected": rejected,
-         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT}}, ensure_ascii=False), encoding="utf-8")
+         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT, "anims": args.anims}}, ensure_ascii=False),
+        encoding="utf-8")
     sets = {s["set"]: s["split"] for s in samples}
     ntr = sum(1 for v in sets.values() if v == "train")
-    print(f"세트 {len(sets)}개 (학습 {ntr}, 검증 {len(sets) - ntr}), 자세 {len(samples)}개, 뺀 세트 {len(rejected)}개 → {odir}")
+    print(f"세트 {len(sets)}개 (학습 {ntr}, 검증 {len(sets) - ntr}), 자세 {len(samples)}개, 뺀 세트 {len(rejected)}개 → {odir / fname}")
     return 0
 
 

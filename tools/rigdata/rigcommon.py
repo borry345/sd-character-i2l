@@ -19,6 +19,19 @@ def env_path(name: str, given: str | None) -> Path:
     return Path(v)
 
 
+SET_DIR = re.compile(r"__(normal|dorm|build)$")
+
+
+def set_dirs(root: Path) -> list[Path]:
+    """<root> 안의 세트 폴더(<세트>__normal 또는 <세트>__dorm), 추출이 끝난(extract.json 있는) 것만."""
+    return sorted(p for p in root.iterdir() if p.is_dir() and SET_DIR.search(p.name) and (p / "extract.json").is_file())
+
+
+def set_title(p: Path) -> str:
+    """폴더 이름에서 변형 꼬리를 뗀 것 (그림 제목용)."""
+    return SET_DIR.sub("", p.name)
+
+
 def safe_name(s: str) -> str:
     """파일 이름에 쓸 수 없는 문자를 '_'로."""
     return re.sub(r'[<>:"/\\|?*\s]', "_", s).rstrip(". ") or "_"

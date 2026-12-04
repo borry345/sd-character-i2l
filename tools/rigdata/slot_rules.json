@@ -9,7 +9,8 @@
   "팔 슬롯 없이 hand 번호로만 팔을 나눈 쪽(3개 이상)은 뼈 깊이로 정해요: 가장 얕은 것 = 상완, 가장 깊은 것 = 손, 나머지 = 하박.",
   "사용자 결정 (2026-12-03): 옆머리 따로, 트윈테일·묶은 머리(tail_hair) 따로, 몸통과 치마는 torso 하나로, 무기 따로.",
   "못 맞으면 차례로 다시 찾아요: '-'·'_' 지우기 → 끝 's'+숫자 떼기 → 앞 글자 하나(a·b·c·h·q, 변형 표시) 떼기.",
-  "legf·legb(앞·뒤 다리)는 f → l, b → r 로 임시로 두고 위치로 좌우를 다시 정해요."
+  "legf·legb(앞·뒤 다리)는 f → l, b → r 로 임시로 두고 위치로 좌우를 다시 정해요.",
+  "이름 앞의 제어 문자(\\x7f 등, 일부 dorm 뼈대)는 지우고 찾아요."
  ],
  "labels": {
   "ignore": "무시 (그림자)",
@@ -47,7 +48,7 @@
    "weapon"
   ],
   [
-   "cap|hat\\d*|headwear\\d*|headitem|hairitem.*|flower|fadai|headitem[lr]|ear[lr]|erzao[lr]|[lr]ld\\d*|cap\\d*|bcap|capq|hat[fbrl]\\d*|maozi\\w*|helmet|headdress\\d*|headitem\\d*|hairtie|ear\\d*|hairear[lr]|glass(es)?|mask|hua\\d*",
+   "cap|hat\\d*|headwear\\d*|headitem|hairitem.*|flower|fadai|headitem[lr]|ear[lr]|erzao[lr]|[lr]ld\\d*|cap\\d*|bcap|capq|hat[fbrl]\\d*|maozi\\w*|helmet|headdress\\d*|headitem\\d*|hairtie|ear\\d*|hairear[lr]|glass(es)?|mask|hua\\d*|headwear[lr]\\d*|cap[fb]|capbow|flower\\d*|hairpin\\d*|mianju\\d*|lexitem\\d*",
    "headwear"
   ],
   [
@@ -67,7 +68,7 @@
    "front_hair"
   ],
   [
-   "plait[lr]\\d*|hair_bianzi|mawei\\w*|horsetail\\w*|ponytail\\w*",
+   "plait\\w*|hair_bianzi|mawei\\w*|horsetail\\w*|ponytail\\w*|pigtail\\w*",
    "tail_hair"
   ],
   [
@@ -75,7 +76,7 @@
    "side_hair"
   ],
   [
-   "hairb.*|hairback|hair|h_toufa|head|headback|hiarb\\w*",
+   "hairb.*|hairback|hair|h_toufa|head|headback|hiarb\\w*|backhair",
    "back_hair"
   ],
   [
@@ -119,7 +120,7 @@
    "leg_lower_{side}"
   ],
   [
-   "bodyu?|bodyt|bodys.*|bodya[lr]|shenti|necks?|waitao|[yh]_yiling|body[lrb]|coat[lrbs]*|clothes\\d*|skirt\\d*|skrit\\d*|qunzi\\w*|yifu\\w*|coat\\d*|coatf|cloak\\d*|mbody|body\\d+|bodyuf|bodyf",
+   "bodyu?|bodyt|bodys.*|bodya[lr]|shenti|necks?|waitao|[yh]_yiling|body[lrb]|coat[lrbs]*|clothes\\d*|skirt\\d*|skrit\\d*|qunzi\\w*|yifu\\w*|coat\\d*|coatf|cloak\\d*|mbody|body\\d+|bodyuf|bodyf|bodyd\\d+|bodydf|bodyup",
    "torso"
   ],
   [
@@ -127,7 +128,7 @@
    "torso"
   ],
   [
-   "bag.*|bow|bbow|tie.*|strap.*|belt|beibao|knapsack|package|string|yaodai|yidai|h_piaodai|[lr]?legitem|legitem|item\\d*|bodyitem|[lr]armitem|bowknot|weiba|weijing\\d*|gbbandai|line\\d*|yt|jd|mt|lw|tuzi\\d*|bow\\d+|wing[lr]?\\d*|bodyitem\\d*",
+   "bag.*|bow|bbow|tie.*|strap.*|belt|beibao|knapsack|package|string|yaodai|yidai|h_piaodai|[lr]?legitem|legitem|item\\d*|bodyitem|[lr]armitem|bowknot|weiba|weijing\\d*|gbbandai|line\\d*|yt|jd|mt|lw|tuzi\\d*|bow\\d+|wing[lr]?\\d*|bodyitem\\d*|blet|bowr|bowl",
    "accessory"
   ]
  ]

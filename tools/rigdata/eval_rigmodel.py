@@ -3,7 +3,9 @@
 1. 소녀전선 검증 세트(학습에 안 쓴 캐릭터): mIoU, PCK@0.05 (train_rigmodel.evaluate 와 같음)
 2. 우리 캐릭터 (진짜 목표): 손으로 만든 레이어로 정답 라벨을 만들어 비교
    - 미쿠 v2 (examples/miku/final_v2, 45레이어): 세부 라벨 mIoU + 큰 묶음 mIoU + 관절(rig.json 테스트 뼈) 오차
-   - 테토 v1 (webui_projects/teto_chibi_sprite/final_v1, 있을 때만): 큰 묶음 mIoU
+   - 테토 v2 (webui_projects/teto_chibi_sprite/final_v2, 있을 때만): 세부 라벨 + 큰 묶음 mIoU + 관절 오차.
+     테토 손은 레이어가 없어서 미쿠 손을 옮겨 와 하박에서 나눠요 (eval_gt.py, eval_gt.json).
+   손목 정답은 eval_gt.json (미쿠 = 손·하박 레이어 접점, 테토 = 미쿠에서 옮김).
    보이는 픽셀의 주인 = 앞 → 뒤로 쌓았을 때 가장 많이 보이는 레이어 (rigcommon.label_map)
 큰 묶음: 앞머리(앞·옆머리) / 뒷머리(뒷머리·트윈테일) / 얼굴(얼굴·눈·입) / 모자 / 몸통 / 팔 l / 팔 r / 다리 l / 다리 r
 
@@ -27,6 +29,7 @@ from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rigcommon import env_path, label_map  # noqa: E402
+from eval_gt import teto_hand_mask  # noqa: E402
 from rigmodel import RigNet, flip_tables, predict  # noqa: E402
 from train_rigmodel import RigData, evaluate  # noqa: E402
 
@@ -60,7 +63,7 @@ def font(size):
 
 
 def layer_label(name: str) -> str | None:
-    n = re.sub(r"^\d+_", "", Path(name).stem)
+    n = re.sub(r"^\d+_", "", Path(name).stem).replace(" ", "_")
     for pat, lab in LAYER_RULES:
         m = re.fullmatch(pat, n)
         if m:
@@ -147,6 +150,9 @@ def main() -> int:
     ap.add_argument("--out", help="기본 I2L_RIGDATA")
     ap.add_argument("--name", default="v1")
     ap.add_argument("--ckpt", default="best.pt")
+    ap.add_argument("--val-data", help="소녀전선 검증에 쓸 다른 데이터 폴더(I2L_RIGDATA 처럼). 기본은 이 모델의 데이터")
+    ap.add_argument("--val-index", help="그 데이터의 _dataset/ 안 목록 파일. 기본은 모델 config 의 index")
+    ap.add_argument("--tag", default="", help="결과를 eval<_tag>/ 에 (다른 검증 데이터로 채점할 때)")
     ap.add_argument("--ensemble", nargs="*", default=[], help="같이 평균 낼 다른 모델 폴더 (models/<이름> 또는 전체 경로). "
                     "결과는 --name 으로 정한 새 폴더에 (config 는 첫 모델 것)")
     args = ap.parse_args()
@@ -167,14 +173,16 @@ def main() -> int:
         (mdir / "ensemble.json").write_text(json.dumps({"models": [str(s) for s in srcs], "ckpt": args.ckpt},
                                                        ensure_ascii=False, indent=1), encoding="utf-8")
     fc, fj = flip_tables(classes, jnames)
-    edir = mdir / "eval"
+    edir = mdir / f"eval{'_' + args.tag if args.tag else ''}"
     edir.mkdir(exist_ok=True)
     pal = palette(len(classes))
     report = {"model": args.name, "ckpt": args.ckpt, "ensemble": [str(s) for s in srcs] if args.ensemble else None}
 
     # 1. 소녀전선 검증 세트
-    root = base / "gfl"
-    index = json.loads((root / "_dataset" / "index.json").read_text(encoding="utf-8"))
+    root = (Path(args.val_data) if args.val_data else base) / "gfl"
+    index_name = args.val_index or cfg.get("index", "index.json")
+    index = json.loads((root / "_dataset" / index_name).read_text(encoding="utf-8"))
+    report["gfl_val_source"] = {"data": str(root), "index": index_name}
     va = RigData(root, index, "val", False)
     ev = evaluate(models, DataLoader(va, batch_size=12, num_workers=4), len(classes), "cuda")
     report["gfl_val"] = {"miou": round(ev["miou"], 4), "pck05": round(ev["pck05"], 4), "images": len(va),
@@ -208,17 +216,28 @@ def main() -> int:
 
     # 2. 우리 캐릭터
     coarse_names = ["background"] + list(COARSE)
-    for key, layer_dir, rig in [("miku_v2", REPO / "examples/miku/final_v2/layers", REPO / "examples/miku/final_v2/rig.json"),
-                                ("teto_v1", REPO / "webui_projects/teto_chibi_sprite/final_v1/layers", None)]:
+    teto = REPO / "webui_projects/teto_chibi_sprite/final_v2"
+    egt_p = Path(__file__).resolve().parent / "eval_gt.json"
+    egt = json.loads(egt_p.read_text(encoding="utf-8")) if egt_p.is_file() else None
+    for key, layer_dir, rig, merge in [
+            ("miku_v2", REPO / "examples/miku/final_v2/layers", REPO / "examples/miku/final_v2/rig.json", {}),
+            ("teto_v2", teto / "layers", teto / "rig.json", {})]:
         if not layer_dir.is_dir():
             continue
         comp, names, lm = gt_from_layers(layer_dir)
         cls, jp = predict(models, comp, fc, fj)
+        cls_eval = np.array([classes.index(merge.get(c, c)) for c in classes])[cls] if merge else cls
         # 세부 라벨 (v2 처럼 레이어가 우리 라벨로 바로 바뀔 때만)
         gt_fine = np.array([classes.index(n) if n in classes else (0 if n == "background" else -1) for n in names])[lm]
+        if key == "teto_v2" and egt:  # 테토 손: 미쿠 손을 옮겨 와 하박에서 나눔 (eval_gt.py)
+            for sd in "lr":
+                hm = teto_hand_mask(egt, sd)
+                gt_fine[(gt_fine == classes.index(f"arm_lower_{sd}")) & hm] = classes.index(f"hand_{sd}")
         rec = {}
         if not any(n.startswith(("ARM_", "LEG_")) for n in names):
-            rec["fine"] = miou(cls.astype(np.int64), gt_fine, classes)
+            rec["fine"] = miou(cls_eval.astype(np.int64), gt_fine, classes)
+            if merge:
+                rec["fine"]["merged"] = merge
         to_c = np.array([coarse_names.index(coarse_of(n)) if coarse_of(n) else (0 if n == "background" else -1)
                          for n in names])
         gt_c = to_c[lm]
@@ -235,14 +254,18 @@ def main() -> int:
                      "knee_r": "shin_r", "hip": "body", "head": "head"}
             ys, xs = np.nonzero(comp[..., 3] > 10)
             side = max(xs.max() - xs.min(), ys.max() - ys.min())
-            errs = {j: round(float(np.linalg.norm(jp[jnames.index(j), :2] - np.array(bones[b]["pivot"]))) / side, 4)
-                    for j, b in pairs.items()}
-            limb = [errs[j] for j in pairs if j not in ("hip", "head")]
+            gtp = {j: bones[b]["pivot"] for j, b in pairs.items()}
+            if egt and key in egt:  # 손목 (eval_gt.py: 미쿠 = 손·하박 접점, 테토 = 미쿠에서 옮김)
+                gtp.update(egt[key]["wrist"])
+            errs = {j: round(float(np.linalg.norm(jp[jnames.index(j), :2] - np.array(p))) / side, 4)
+                    for j, p in gtp.items()}
+            limb = [errs[j] for j in gtp if j not in ("hip", "head")]
             rec["joints"] = {"error_over_box": errs, "pck05_limbs": round(float(np.mean([e <= 0.05 for e in limb])), 4),
+                             "limbs": [j for j in gtp if j not in ("hip", "head")],
                              "note": "hip 은 손으로 대충 정한 값, head 는 미쿠=목(얼굴 아래)·소녀전선=머리 회전 중심이라 뜻이 달라 참고만"}
-            gt_j = [tuple(bones[b]["pivot"]) for b in pairs.values()]
+            gt_j = [tuple(p) for p in gtp.values()]
         report[key] = rec
-        gt_show = np.array([classes.index(n) if n in classes else 0 for n in names])[lm]
+        gt_show = np.where(gt_fine < 0, 0, gt_fine)
         a = panel(comp, gt_show if "fine" in rec else np.zeros_like(cls), pal, None, gt_j,
                   "정답 (손으로 만든 레이어)" if "fine" in rec else "입력")
         b = panel(comp, cls, pal, jp, None, "예측 (빨강 점 = 관절, 검은 네모 = 정답 관절)")

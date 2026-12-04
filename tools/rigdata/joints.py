@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import distance_transform_edt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcommon import env_path  # noqa: E402
+from rigcommon import env_path, set_dirs  # noqa: E402
 from slot_map import bone_depths  # noqa: E402
 
 FONT = "C:/Windows/Fonts/malgun.ttf"
@@ -224,7 +224,7 @@ def main() -> int:
     root = env_path("I2L_RIGDATA", args.out) / "gfl"
     mapping = json.loads((root / "_map" / "mapping.json").read_text(encoding="utf-8"))["sets"]
     dirs = {json.loads((p / "extract.json").read_text(encoding="utf-8"))["set"]: p
-            for p in root.iterdir() if p.name.endswith("__normal")}
+            for p in set_dirs(root)}
     odir = root / "_joints" / args.pose
     (odir / "sets").mkdir(parents=True, exist_ok=True)
     res, norm = {}, {}

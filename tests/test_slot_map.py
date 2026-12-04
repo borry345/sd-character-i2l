@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "rigdata"))
-from slot_map import compile_rules, fix_chain_order, map_slot, resolve_sides, split_hand_chains  # noqa: E402
+from slot_map import compile_rules, fix_chain_order, map_by_bone, map_slot, resolve_sides, split_hand_chains, tail_by_shape  # noqa: E402
 
 RULES = compile_rules(json.loads((Path(__file__).resolve().parent.parent / "tools" / "rigdata" / "slot_rules.json")
                                  .read_text(encoding="utf-8"))["rules"])
@@ -49,6 +49,11 @@ class MapSlotTest(unittest.TestCase):
         self.assertEqual(self.m("legF1"), "leg_upper_l")
         self.assertIsNone(self.m("hair1"))
         self.assertIsNone(self.m("left"))
+
+    def test_control_char_prefix(self):
+        self.assertEqual(self.m("\x7fface"), "face")
+        self.assertEqual(self.m("\x7fL-leg1"), "leg_upper_r")
+        self.assertEqual(self.m("\x7fR-eye-1"), "eye_l")
 
     def test_leg_without_number_is_unmatched(self):
         self.assertIsNone(self.m("legLS"))
@@ -94,6 +99,58 @@ class FixChainOrderTest(unittest.TestCase):
     def test_same_depth_is_left_alone(self):
         labels = {"a": "arm_upper_l", "b": "arm_lower_l"}
         self.assertEqual(fix_chain_order(labels, {"a": 3, "b": 3}), (labels, []))
+
+
+class TailByShapeTest(unittest.TestCase):
+    FACE = (100.0, 200.0, 500.0)  # 위, 아래, 가운데 x (얼굴 높이 100)
+
+    def test_back_hair_hanging_to_the_side_is_tail(self):
+        labels = {"hairBL": "back_hair", "hairB": "back_hair", "hairML": "side_hair"}
+        geom = {"hairBL": (150, 260, 430), "hairB": (90, 260, 500), "hairML": (150, 260, 430)}
+        self.assertEqual(tail_by_shape(labels, geom, self.FACE), ["hairBL"])
+
+    def test_short_back_hair_is_not_tail(self):
+        self.assertEqual(tail_by_shape({"h": "back_hair"}, {"h": (100, 210, 420)}, self.FACE), [])
+
+
+class ArknightsRulesTest(unittest.TestCase):
+    CFG = json.loads((Path(__file__).resolve().parent.parent / "tools" / "rigdata" / "slot_rules_ak.json")
+                     .read_text(encoding="utf-8"))
+    RULES = compile_rules(CFG["rules"])
+    BONES = compile_rules(CFG["bone_rules"])
+
+    def name(self, n):
+        return map_slot(n, self.RULES, set())
+
+    def test_names(self):
+        self.assertEqual(self.name("F_Front_Hair_A"), "front_hair")
+        self.assertEqual(self.name("F_Bangs_C"), "front_hair")
+        self.assertEqual(self.name("F_Ponytail"), "tail_hair")
+        self.assertEqual(self.name("F_L_Ear"), "headwear")
+        self.assertEqual(self.name("F_Eye"), "eyes_both")
+        self.assertEqual(self.name("F_L_Eyelash"), "eye_r")
+        self.assertEqual(self.name("F_Mouth"), "mouth")
+        self.assertEqual(self.name("F_Weapon_Back_B_a"), "weapon")
+        self.assertEqual(self.name("F_Bag_Belt"), "accessory")
+        self.assertEqual(self.name("F_L_Coat"), "torso")
+        self.assertIsNone(self.name("F_L_Arm"))      # 팔다리는 뼈 규칙으로
+        self.assertIsNone(self.name("F_Tail"))       # 동물 꼬리는 비움
+        self.assertIsNone(self.name("F_underwear"))  # 'ear' 가 들어 있어도 귀가 아님
+
+    def test_bones(self):
+        parent = {"root": None, "F_Hip": "root", "F_L_Thigh": "F_Hip", "F_L_Leg": "F_L_Thigh", "bone7": "F_L_Leg",
+                  "F_R_Leg": "F_Hip", "F_R_Calf": "F_R_Leg", "F_Chest": "F_Hip", "F_L_Arm": "F_Chest",
+                  "F_L_Forearm": "F_L_Arm", "F_L_Finger_A": "F_L_Forearm", "F_Head": "F_Chest", "F_Hair_A": "F_Head",
+                  "F_Tail1": "F_Hip"}
+        names = {n.lower() for n in parent}
+        b = lambda n: map_by_bone(n, parent, self.BONES, names)
+        self.assertEqual(b("bone7"), "leg_lower_r")       # L 쪽에 thigh 가 있어서 Leg = 종아리
+        self.assertEqual(b("F_R_Leg"), "leg_upper_l")     # R 쪽엔 thigh 가 없어서 Leg = 허벅지
+        self.assertEqual(b("F_L_Finger_A"), "hand_r")
+        self.assertEqual(b("F_L_Forearm"), "arm_lower_r")
+        self.assertIsNone(b("F_Hair_A"))                  # 머리 뼈에서 멈춤
+        self.assertIsNone(b("F_Tail1"))                   # 동물 꼬리
+        self.assertEqual(b("F_Chest"), "torso")
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcommon import blend_name, composite, env_path, psnr, region_center  # noqa: E402
+from rigcommon import blend_name, composite, env_path, psnr, region_center, set_dirs, set_title  # noqa: E402
 
 MAX_DIFF = 2
 MIN_PSNR = 40.0
@@ -150,7 +150,7 @@ def set_image(sdir: Path, pose: str, res: dict, scale: int) -> Image.Image:
     head = 54
     sheet = Image.new("RGB", (w * scale * 3 + 40, h * scale + head + 26), "white")
     dd = ImageDraw.Draw(sheet)
-    title = f"{sdir.name.replace('__normal', '')}  [{ '기본 자세' if pose == 'setup' else 'wait 0초'}]"
+    title = f"{set_title(sdir)}  [{ '기본 자세' if pose == 'setup' else 'wait 0초'}]"
     dd.text((10, 6), title, fill="black", font=font(20))
     dd.text((10, 32), summary_line(res), fill=(0, 120, 0) if res["ok"] else (200, 0, 0), font=font(14))
     for i, (p, cap) in enumerate(zip(panels, ["전체 그림", "슬롯 라벨 (가장 많이 보이는 슬롯)", "뼈 (빨강 = 관절, 초록 + = 원점)"])):
@@ -183,9 +183,9 @@ def main() -> int:
     args = ap.parse_args()
     assets = env_path("I2L_ASSETS", args.assets)
     root = env_path("I2L_RIGDATA", args.out) / "gfl"
-    sets = sorted(p for p in root.iterdir() if p.is_dir() and p.name.endswith("__normal"))
+    sets = set_dirs(root)
     if args.only:
-        sets = [p for p in sets if p.name[: -len("__normal")] in {s.replace(" ", "_") for s in args.only}
+        sets = [p for p in sets if set_title(p) in {s.replace(" ", "_") for s in args.only}
                 or json.loads((p / "extract.json").read_text(encoding="utf-8"))["set"] in args.only]
     cdir = root / "_check"
     cdir.mkdir(exist_ok=True)

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools" / "rigdata"))
-from rigcommon import aliased_attachments, blend_name, composite, decode_data_url, label_map, psnr, region_center, safe_name  # noqa: E402
+from rigcommon import SET_DIR, aliased_attachments, blend_name, composite, decode_data_url, label_map, psnr, region_center, safe_name  # noqa: E402
 
 
 def rgba(color, alpha, shape=(2, 2)):
@@ -90,6 +90,14 @@ class MiscTest(unittest.TestCase):
 
     def test_safe_name(self):
         self.assertEqual(safe_name('a b:c/d'), "a_b_c_d")
+
+
+class SetDirTest(unittest.TestCase):
+    def test_variant_suffix(self):
+        self.assertTrue(SET_DIR.search("2B14_A__dorm"))
+        self.assertTrue(SET_DIR.search("AUG__normal"))
+        self.assertFalse(SET_DIR.search("_check"))
+        self.assertEqual(SET_DIR.sub("", "M14_costume1__dorm"), "M14_costume1")
 
 
 class AliasTest(unittest.TestCase):

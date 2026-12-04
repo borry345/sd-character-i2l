@@ -117,6 +117,7 @@ def main() -> int:
     ap.add_argument("--backbone", default="convnext_tiny")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--index", default="index.json", help="<I2L_RIGDATA>/gfl/_dataset/ 안의 학습 목록 파일")
     args = ap.parse_args()
     torch.backends.cudnn.benchmark = True
     torch.manual_seed(args.seed)
@@ -124,7 +125,7 @@ def main() -> int:
     np.random.seed(args.seed)
     base = env_path("I2L_RIGDATA", args.out)
     root = base / "gfl"
-    index = json.loads((root / "_dataset" / "index.json").read_text(encoding="utf-8"))
+    index = json.loads((root / "_dataset" / args.index).read_text(encoding="utf-8"))
     odir = base / "models" / args.name
     odir.mkdir(parents=True, exist_ok=True)
     (odir / "config.json").write_text(json.dumps({**vars(args), "classes": index["classes"],

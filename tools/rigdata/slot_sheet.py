@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rigcommon import env_path  # noqa: E402
+from rigcommon import env_path, set_dirs, set_title  # noqa: E402
 
 FONT = "C:/Windows/Fonts/malgun.ttf"
 CELL = 150
@@ -44,7 +44,7 @@ def sheet(sdir: Path, pose: str, labels: dict[str, str] | None) -> Image.Image:
     head = 36
     img = Image.new("RGB", (cols * CELL, head + rows * (CELL + 34)), "white")
     d = ImageDraw.Draw(img)
-    d.text((8, 6), f"{sdir.name.replace('__normal', '')} · 슬롯 {len(order)}개 (앞 → 뒤, 빨강 = 그 슬롯)",
+    d.text((8, 6), f"{set_title(sdir)} · 슬롯 {len(order)}개 (앞 → 뒤, 빨강 = 그 슬롯)",
            fill="black", font=font(18))
     sc = min((CELL - 8) / (x1 - x0), (CELL - 8) / (y1 - y0))
     for k, s in enumerate(order):
@@ -66,7 +66,7 @@ def gallery(root: Path, mapping: dict, labels: dict[str, str], pose: str) -> Ima
     """행 = 라벨, 열 = 세트. 칸마다 그 세트에서 그 라벨이 붙은 슬롯만 그리는 순서대로 쌓은 그림."""
     sets = list(mapping)
     dirs = {json.loads((p / "extract.json").read_text(encoding="utf-8"))["set"]: p
-            for p in root.iterdir() if p.name.endswith("__normal")}
+            for p in set_dirs(root)}
     cell, lw, top = 84, 150, 28
     img = Image.new("RGB", (lw + cell * len(sets), top + cell * len(labels)), "white")
     d = ImageDraw.Draw(img)
@@ -118,7 +118,7 @@ def main() -> int:
     mapping = json.loads(Path(args.map).read_text(encoding="utf-8"))["sets"] if args.map else None
     odir = root / "_slots"
     odir.mkdir(exist_ok=True)
-    for sdir in sorted(p for p in root.iterdir() if p.name.endswith("__normal")):
+    for sdir in set_dirs(root):
         name = json.loads((sdir / "extract.json").read_text(encoding="utf-8"))["set"]
         if args.only and name not in args.only:
             continue

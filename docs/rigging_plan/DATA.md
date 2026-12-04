@@ -137,6 +137,11 @@ train_rigmodel.py → <I2L_RIGDATA>/models/<이름>/  →  eval_rigmodel.py (소
   - `samples[]`: `{set, split(train/val), dir, size, lut, joints}`. **학습 라벨 = `lut[labels.png 값]`** (0 = 배경, 255 = 무시). `joints` 는 그 자세의 그림 좌표.
   - `rejected`: 뺀 세트 → 이유, `rules`: `max_unknown`, `val_pct`.
 
+### dorm 데이터 (`<I2L_RIGDATA>` 를 dorm 전용 폴더로)
+- 세트 폴더 이름이 `<세트>__dorm`. `extract.json` 에 `variant`(dorm)와 `rendered_variant`(원본 렌더 폴더: dorm, 또는 중화기 대원은 normal)가 있어요.
+- 학습 목록은 `_dataset/index_wait.json` (`build_dataset.py --anims wait --name wait`): wait 프레임만, 기본 자세·wait 0초는 뺌.
+- 학습은 `--index index_wait.json`, 평가는 모델 config 의 index 를 따라가요. 다른 데이터의 검증으로 채점: `eval_rigmodel.py --val-data <다른 폴더> --val-index <목록> --tag <이름>` → `eval_<이름>/`.
+
 ## 4. 다시 만드는 명령
 
 ```powershell
