@@ -101,6 +101,13 @@
     return { x: b.x, y: b.y, width: b.width, height: b.height };
   };
 
+  // 이름이 목록에 있는 슬롯을 이번 자세에서 숨김 (rigPose 다음에 불러요. 학습용으로 무기를 빼고 그릴 때)
+  window.rigHide = function (names) {
+    var set = {};
+    names.forEach(function (n) { set[n] = true; });
+    spine.skeleton.slots.forEach(function (sl, i) { if (set[sl.data.name]) baseVisible[i] = false; });
+  };
+
   window.rigCanvas = function (w, h, ox, oy) {
     renderer.resize(w, h);
     spine.position.set(ox, oy);

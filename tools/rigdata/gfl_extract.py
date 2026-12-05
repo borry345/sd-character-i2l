@@ -142,8 +142,10 @@ def pick_frames_even(anims: list[dict], wanted: list[str], per_anim: int, fps: i
 
 
 def compare_reference(page, pdir: Path, ref_path: Path, anim: str | None, t: float, canvas, fps: int) -> dict:
-    """full.png 를 원본 렌더 프레임과 비교. 다르면 원본 렌더러 순서(모든 애니메이션 먼저)로 다시 그려 full_replay.png."""
-    full = np.asarray(Image.open(pdir / "full.png").convert("RGBA")).astype(int)
+    """full.png 를 원본 렌더 프레임과 비교. 다르면 원본 렌더러 순서(모든 애니메이션 먼저)로 다시 그려 full_replay.png.
+    슬롯을 숨기고 그린 자세는 숨기기 전 그림(full_orig.png)으로 비교해요."""
+    src = pdir / "full_orig.png" if (pdir / "full_orig.png").is_file() else pdir / "full.png"
+    full = np.asarray(Image.open(src).convert("RGBA")).astype(int)
     ref = np.asarray(Image.open(ref_path).convert("RGBA")).astype(int)
     out = {"rendered": str(ref_path), "max_diff": int(np.abs(full - ref).max()) if full.shape == ref.shape else 999}
     if out["max_diff"] > 2:
@@ -154,12 +156,16 @@ def compare_reference(page, pdir: Path, ref_path: Path, anim: str | None, t: flo
     return out
 
 
-def extract_pose(page, out: Path, canvas: tuple[int, int, int, int], save_slots: bool = True) -> dict:
+def extract_pose(page, out: Path, canvas: tuple[int, int, int, int], save_slots: bool = True,
+                 hide: list[str] | None = None) -> dict:
     w, h, ox, oy = canvas
     page.evaluate("a => rigCanvas(...a)", [w, h, ox, oy])
-    info = page.evaluate("() => rigInfo()")
     slots_dir = out / "slots"
     (slots_dir if save_slots else out).mkdir(parents=True, exist_ok=True)
+    if hide:  # 숨기기 전 그림은 원본 렌더 비교용으로 따로 저장
+        Image.fromarray(decode_data_url(page.evaluate("() => rigRender(-1)"))).save(out / "full_orig.png")
+        page.evaluate("n => rigHide(n)", hide)
+    info = page.evaluate("() => rigInfo()")
     full = decode_data_url(page.evaluate("() => rigRender(-1)"))
     Image.fromarray(full).save(out / "full.png")
 
@@ -196,13 +202,16 @@ def extract_pose(page, out: Path, canvas: tuple[int, int, int, int], save_slots:
 
 
 def extract_set(page, assets: Path, base: str, entry: dict, files: dict, rv: str, variant: str, out_root: Path,
-                frames: int = 0, anims: list[str] | None = None, per_anim: int = 0) -> dict:
+                frames: int = 0, anims: list[str] | None = None, per_anim: int = 0,
+                hide: list[str] | None = None) -> dict:
     load = page.evaluate("o => rigLoad(o)", files)
     out = out_root / f"{safe_name(entry['dir'])}__{variant}"
     out.mkdir(parents=True, exist_ok=True)
     (out / "skeleton.json").write_text(page.evaluate("() => rigSkeletonJson()"), encoding="utf-8")
     result = {"set": base, "dir": entry["dir"], "variant": variant, "rendered_variant": rv, "source": files,
               "animations": [a["name"] for a in load["animations"]], "poses": {}}
+    if hide:
+        result["hidden_slots"] = hide
 
     # 기본 자세: renderer.js 와 같은 방법으로 캔버스와 원점을 정함
     b = page.evaluate("() => rigPose(null, 0)")
@@ -210,7 +219,7 @@ def extract_set(page, assets: Path, base: str, entry: dict, files: dict, rv: str
         w = int(np.ceil(b["width"])) + PAD * 2
         h = int(np.ceil(b["height"])) + PAD * 2
         ox, oy = round(-b["x"] + PAD), round(-b["y"] + PAD)
-        m = extract_pose(page, out / "setup", (w, h, ox, oy))
+        m = extract_pose(page, out / "setup", (w, h, ox, oy), hide=hide)
         result["poses"]["setup"] = {"slots_drawn": sum(1 for s in m["slots"] if s["file"])}
 
     # wait 0초: data/rendered 와 같은 캔버스·원점으로 (비교용)
@@ -219,7 +228,7 @@ def extract_set(page, assets: Path, base: str, entry: dict, files: dict, rv: str
                            .read_text(encoding="utf-8"))
         canvas = (rmeta["width"], rmeta["height"], *rmeta["origin"])
         page.evaluate("() => rigPose('wait', 0)")
-        m = extract_pose(page, out / "wait0", canvas)
+        m = extract_pose(page, out / "wait0", canvas, hide=hide)
         result["poses"]["wait0"] = {"slots_drawn": sum(1 for s in m["slots"] if s["file"]),
                                     "rendered": f"data/rendered/{entry['dir']}/{rv}/wait/0000.png"}
         # 원본 렌더 프레임과 비교 (다르면 원본 렌더러 순서로 다시 그린 full_replay.png 도)
@@ -243,7 +252,7 @@ def extract_set(page, assets: Path, base: str, entry: dict, files: dict, rv: str
             t = i / fps
             fdir = out / "frames" / f"{safe_name(anim)}_{i:04d}"
             page.evaluate("a => rigPose(a[0], a[1])", [anim, t])
-            extract_pose(page, fdir, canvas, save_slots=False)
+            extract_pose(page, fdir, canvas, save_slots=False, hide=hide)
             ref = rdir / rendered_dirname(anim) / f"{i:04d}.png"
             rec = {"anim": anim, "frame": i, "t": t, "dir": str(fdir.relative_to(out)).replace("\\", "/")}
             if ref.is_file():
@@ -269,6 +278,8 @@ def main() -> int:
     ap.add_argument("--per-anim", type=int, default=0, help="--anims 의 애니메이션마다 고르게 n 장")
     ap.add_argument("--variant", choices=["normal", "dorm"], default="normal")
     ap.add_argument("--redo", action="store_true", help="이미 끝난 세트도 다시")
+    ap.add_argument("--hide-map", help="slot_map.py 의 mapping.json. --hide-labels 의 라벨이 붙은 슬롯을 숨기고 그려요(학습용)")
+    ap.add_argument("--hide-labels", nargs="*", default=["weapon"])
     ap.add_argument("--headed", action="store_true")
     args = ap.parse_args()
 
@@ -294,6 +305,7 @@ def main() -> int:
     if missing:
         raise SystemExit(f"렌더링된 세트에 없음: {missing}")
     out_root.mkdir(parents=True, exist_ok=True)
+    hide_map = json.loads(Path(args.hide_map).read_text(encoding="utf-8"))["sets"] if args.hide_map else None
     if args.pick:
         (out_root / "selection.json").write_text(json.dumps(
             {"pick": args.pick, "seed": args.seed, "include": args.include, "sets": names},
@@ -320,9 +332,12 @@ def main() -> int:
                 prev = json.loads(done_p.read_text(encoding="utf-8"))
                 if len(prev.get("frames", [])) >= args.frames and (not args.per_anim or prev.get("frames")):
                     continue
+            hide = None
+            if hide_map is not None:
+                hide = sorted(k for k, v in hide_map.get(n, {}).items() if v["label"] in args.hide_labels)
             try:
                 r = extract_set(page, assets, n, entry, files, rv, args.variant, out_root, args.frames,
-                                args.anims, args.per_anim)
+                                args.anims, args.per_anim, hide)
                 print(f"{n}: " + ", ".join(f"{k} {v['slots_drawn']}슬롯" for k, v in r["poses"].items()), flush=True)
             except Exception as e:  # 세트 하나가 깨져도 나머지는 계속
                 fails.append(f"{n}: {e}")

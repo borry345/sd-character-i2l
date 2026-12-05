@@ -7,6 +7,7 @@
   - 관절 12개를 다 못 찾거나 joints.py 검사(뼈 사슬, 관절-부위 거리) 실패
   - 이름을 못 붙인 슬롯이 덮는 픽셀이 MAX_UNKNOWN 보다 많음 (wait0 기준, 없으면 기본 자세)
   - 얼굴과 눈(l·r 또는 두 눈) 라벨이 보이지 않음 (로봇·가면 등 사람 모양이 아닌 세트)
+자세 거르기: 캐릭터 픽셀이 MIN_POSE_PIXELS 보다 적은 자세(예: 캐릭터가 순간 사라지는 연출 프레임)는 뺌.
 나누기: 캐릭터 이름(세트 이름의 첫 낱말, 예 'M14 costume1' → 'M14')의 crc32 로 VAL_PCT% 를 검증용으로.
 
 출력: <I2L_RIGDATA>/gfl/_dataset/index.json
@@ -33,6 +34,7 @@ from rigcommon import env_path, set_dirs  # noqa: E402
 HERE = Path(__file__).resolve().parent
 MAX_UNKNOWN = 0.20  # 못 붙인 슬롯은 학습에서 무시(255)라 틀린 정답이 되지 않음. 너무 많으면 정답이 빈약해서 뺌
 VAL_PCT = 10
+MIN_POSE_PIXELS = 1  # 라벨 지도에서 배경이 아닌 픽셀이 이보다 적으면 그 자세는 뺌 (빈 그림은 학습 자르기가 안 됨)
 JOINT_NAMES = list(JOINTS)
 
 
@@ -50,6 +52,12 @@ def split_of(name: str) -> str:
 def class_list() -> list[str]:
     labels = json.loads((HERE / "slot_rules.json").read_text(encoding="utf-8"))["labels"]
     return ["background"] + [k for k in labels if k != "ignore"]
+
+
+def empty_pose(pdir: Path) -> bool:
+    """자세 폴더의 labels.png 에 캐릭터 픽셀(0이 아닌 값)이 MIN_POSE_PIXELS 보다 적으면 True."""
+    lab = np.asarray(Image.open(pdir / "labels.png"))
+    return int((lab > 0).sum()) < MIN_POSE_PIXELS
 
 
 def make_lut(info: dict, slot_labels: dict[str, str], classes: list[str]) -> list[int]:
@@ -74,7 +82,7 @@ def main() -> int:
             for p in set_dirs(root)}
     classes = class_list()
     check = json.loads((root / "_check" / "report.json").read_text(encoding="utf-8"))["sets"]
-    samples, rejected = [], {}
+    samples, rejected, empty = [], {}, []
     for name, m in sorted(mapping.items()):
         labels = {k: v["label"] for k, v in m.items()}
         failed = [p for p, r in check.get(name, {"(검사 없음)": {"ok": False}}).items() if not r["ok"]]
@@ -109,6 +117,9 @@ def main() -> int:
         else:
             pose_dirs = [p for p in ("setup", "wait0") if (sdir / p / "info.json").is_file()] +                 [f["dir"] for f in ex.get("frames", [])]
         for pd in pose_dirs:
+            if empty_pose(sdir / pd):
+                empty.append(f"{sdir.name}/{pd}")
+                continue
             info = json.loads((sdir / pd / "info.json").read_text(encoding="utf-8"))
             bimg = {b["name"]: b["img"] for b in info["bones"]}
             samples.append({
@@ -122,11 +133,13 @@ def main() -> int:
     fname = f"index{'_' + args.name if args.name else ''}.json"
     (odir / fname).write_text(json.dumps(
         {"classes": classes, "joints": JOINT_NAMES, "samples": samples, "rejected": rejected,
-         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT, "anims": args.anims}}, ensure_ascii=False),
+         "empty_poses": empty,
+         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT, "anims": args.anims,
+                   "min_pose_pixels": MIN_POSE_PIXELS}}, ensure_ascii=False),
         encoding="utf-8")
     sets = {s["set"]: s["split"] for s in samples}
     ntr = sum(1 for v in sets.values() if v == "train")
-    print(f"세트 {len(sets)}개 (학습 {ntr}, 검증 {len(sets) - ntr}), 자세 {len(samples)}개, 뺀 세트 {len(rejected)}개 → {odir / fname}")
+    print(f"세트 {len(sets)}개 (학습 {ntr}, 검증 {len(sets) - ntr}), 자세 {len(samples)}개, 뺀 세트 {len(rejected)}개, 뺀 빈 자세 {len(empty)}개 → {odir / fname}")
     return 0
 
 

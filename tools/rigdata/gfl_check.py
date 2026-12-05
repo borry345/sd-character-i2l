@@ -57,7 +57,9 @@ def check_pose(pdir: Path, rendered: Path | None, pose_meta: dict) -> dict:
     r: dict = {}
     if rendered is not None:
         ref = load(rendered)
-        r["render"] = render_diff(full, ref)
+        # 슬롯을 숨기고 그린 자세(학습용, 예: 무기 뺌)는 숨기기 전 그림으로 원본과 비교
+        orig = load(pdir / "full_orig.png") if (pdir / "full_orig.png").is_file() else full
+        r["render"] = render_diff(orig, ref)
         if not r["render"]["ok"] and pose_meta.get("replay"):
             rep = render_diff(load(pdir / pose_meta["replay"]), ref)
             r["render"]["replay"] = rep
@@ -94,7 +96,8 @@ def check_pose(pdir: Path, rendered: Path | None, pose_meta: dict) -> dict:
 def check_frame(fdir: Path, rendered: Path, rec: dict) -> dict:
     """애니메이션 프레임: 렌더 일치(원본 렌더 프레임, 다르면 full_replay.png) + 라벨 덮음. 슬롯별 그림은 저장 안 해서 합성·뼈는 없음."""
     full = load(fdir / "full.png")
-    r = {"render": render_diff(full, load(rendered))}
+    orig = load(fdir / "full_orig.png") if (fdir / "full_orig.png").is_file() else full
+    r = {"render": render_diff(orig, load(rendered))}
     if not r["render"]["ok"] and rec.get("replay"):
         rep = render_diff(load(fdir / rec["replay"]), load(rendered))
         r["render"]["replay"] = rep
