@@ -81,6 +81,13 @@
       });
     }
     setPose(anim, t);
+    fixSprites();
+    baseVisible = spine.slotContainers.map(function (c) { return c.visible; });
+    var b = spine.getLocalBounds();
+    return { x: b.x, y: b.y, width: b.width, height: b.height };
+  };
+
+  function fixSprites() {
     // pixi-spine 은 첨부물 종류가 region ↔ mesh 로 "바뀔 때만" 이전 스프라이트·메시를 숨기고 컨테이너 변환을 되돌린다.
     // 새로 만든 인스턴스의 첫 갱신은 바뀐 것으로 보지 않아서, 만들 때 생긴 기본 자세의 region 스프라이트가 mesh 와
     // 함께 보인다 (Jill Reye1: Reye2 스프라이트가 남음). 지금 첨부물의 것만 보이게 하고, mesh 면 컨테이너를 단위 변환으로.
@@ -96,7 +103,20 @@
         c.position.set(0, 0); c.scale.set(1, 1); c.rotation = 0;
       }
     });
-    baseVisible = spine.slotContainers.map(function (c) { return c.visible; });
+  }
+
+  // 학습용 자세 바꾸기 (rigPose 다음에): [[뼈 이름, 더할 회전(도)], ...] 만큼 뼈의 로컬 회전을 바꾸고 다시 계산.
+  // 애니메이션 트랙을 비워서 다시 덮어쓰지 않게 해요. 숨긴 슬롯(baseVisible)은 그대로.
+  window.rigBend = function (pairs) {
+    var sk = spine.skeleton;
+    pairs.forEach(function (p) {
+      var bone = sk.findBone(p[0]);
+      if (!bone) throw new Error("bone not found: " + p[0]);
+      bone.rotation += p[1];
+    });
+    spine.state.clearTracks();
+    spine.update(0);
+    fixSprites();
     var b = spine.getLocalBounds();
     return { x: b.x, y: b.y, width: b.width, height: b.height };
   };
