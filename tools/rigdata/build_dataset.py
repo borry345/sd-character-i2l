@@ -73,6 +73,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", help="기본 I2L_RIGDATA")
     ap.add_argument("--anims", nargs="*", help="이 애니메이션의 프레임만 (기본 자세·wait0 은 뺌). 없으면 모든 자세")
+    ap.add_argument("--aug", action="store_true", help="pose_aug.py 로 만든 팔 벌린 자세(검사 통과한 것)도 넣기")
     ap.add_argument("--name", default="", help="결과 파일 이름 꼬리: _dataset/index<_name>.json")
     args = ap.parse_args()
     root = env_path("I2L_RIGDATA", args.out) / "gfl"
@@ -116,6 +117,9 @@ def main() -> int:
             pose_dirs = [f["dir"] for f in ex.get("frames", []) if f["anim"] in args.anims]
         else:
             pose_dirs = [p for p in ("setup", "wait0") if (sdir / p / "info.json").is_file()] +                 [f["dir"] for f in ex.get("frames", [])]
+        if args.aug and (sdir / "aug" / "aug.json").is_file():
+            pose_dirs += [a["dir"] for a in json.loads((sdir / "aug" / "aug.json").read_text(encoding="utf-8"))
+                          if a.get("ok")]
         for pd in pose_dirs:
             if empty_pose(sdir / pd):
                 empty.append(f"{sdir.name}/{pd}")
@@ -134,7 +138,7 @@ def main() -> int:
     (odir / fname).write_text(json.dumps(
         {"classes": classes, "joints": JOINT_NAMES, "samples": samples, "rejected": rejected,
          "empty_poses": empty,
-         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT, "anims": args.anims,
+         "rules": {"max_unknown": MAX_UNKNOWN, "val_pct": VAL_PCT, "anims": args.anims, "aug": args.aug,
                    "min_pose_pixels": MIN_POSE_PIXELS}}, ensure_ascii=False),
         encoding="utf-8")
     sets = {s["set"]: s["split"] for s in samples}

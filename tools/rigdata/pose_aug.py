@@ -7,8 +7,12 @@
 목표 방향을 정해요: 상완(어깨→팔꿈치)은 "아래에서 바깥으로 a 도", 하박(팔꿈치→손목)은 상완과 bend 도 차이.
 로컬 회전과 그림 속 방향의 관계(뼈가 뒤집힌 캐릭터가 있음)는 세트마다 조금 돌려 보고 재요.
 
-사용법 (시험):
-  python tools/rigdata/pose_aug.py --src <rig-data-dorm> --pick 10 --angles 0 30 60 90
+검사(자세마다, aug.json 의 ok): 알파 >= 128 인 픽셀 중 라벨 지도가 비어 있는 것 ≤ MAX_UNCOVERED (gfl_check 와 같음),
+상완 방향이 목표와 ANGLE_TOL 도 안. 통과한 자세만 build_dataset.py --aug 가 써요.
+
+사용법:
+  python tools/rigdata/pose_aug.py --src <rig-data-dorm> --pick 10 --angles 15 35 55 75   # 시험 (두 팔 같은 각도)
+  python tools/rigdata/pose_aug.py --src <rig-data-dorm> --all --random 4 --shard 0/4     # 전체: 세트마다 무작위 4장
 출력: <src>/gfl/<세트>/aug/arms_<왼쪽>_<오른쪽>/ (full.png, labels.png, info.json), <src>/gfl/_aug/sheet.png
 """
 from __future__ import annotations
@@ -31,6 +35,8 @@ from rigcommon import env_path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FONT = "C:/Windows/Fonts/malgun.ttf"
+MAX_UNCOVERED = 0.005  # gfl_check 의 라벨 덮음 기준과 같음
+ANGLE_TOL = 2.0
 BEND = -10.0  # 하박을 상완보다 몸 쪽으로 조금 (팔꿈치가 살짝 굽은 A 포즈)
 
 
@@ -69,6 +75,13 @@ def aim(page, bend: list, bone: str, a: str, b: str, target: float, iters: int =
     return bend + [[bone, total]]
 
 
+def uncovered(pdir: Path) -> float:
+    """gfl_check 의 라벨 덮음과 같음: 알파 >= 128 인 픽셀 중 라벨 지도가 0(배경)인 비율."""
+    a = np.asarray(Image.open(pdir / "full.png").convert("RGBA"))[..., 3] >= 128
+    lab = np.asarray(Image.open(pdir / "labels.png")) > 0
+    return float((a & ~lab).sum() / max(1, a.sum()))
+
+
 def bend_set(page, sdir: Path, joints: dict, angles: list[tuple[float, float]], hide: list[str] | None) -> list[dict]:
     ex = json.loads((sdir / "extract.json").read_text(encoding="utf-8"))
     page.evaluate("o => rigLoad(o)", ex["source"])
@@ -96,8 +109,10 @@ def bend_set(page, sdir: Path, joints: dict, angles: list[tuple[float, float]], 
         extract_pose(page, pdir, (w, h, ox, oy), save_slots=False)
         xy = bone_xy(page, [up["l"], up["r"], lo["l"], lo["r"], wr["l"], wr["r"]])
         got = [round(seg_angle(xy, up[s], lo[s]), 1) for s in "lr"]
+        unc = uncovered(pdir)
+        ok = unc <= MAX_UNCOVERED and abs(got[0] + al) <= ANGLE_TOL and abs(got[1] - ar) <= ANGLE_TOL
         out.append({"dir": str(pdir.relative_to(sdir)).replace("\\", "/"), "angles": [al, ar], "bend": bend,
-                    "upper_arm_dir": got})
+                    "upper_arm_dir": got, "uncovered": round(unc, 5), "ok": bool(ok)})
     (sdir / "aug" / "aug.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     return out
 
@@ -129,6 +144,11 @@ def main() -> int:
     ap.add_argument("--index", default="index_wait_tail.json", help="이 학습 목록에 들어간(검사 통과) 세트만")
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--pick", type=int, default=10)
+    ap.add_argument("--all", action="store_true", help="학습 목록의 모든 세트")
+    ap.add_argument("--random", type=int, default=0, help="세트마다 무작위 각도 n 장 (좌우 따로, --min~--max)")
+    ap.add_argument("--min", type=float, default=10)
+    ap.add_argument("--max", type=float, default=60)
+    ap.add_argument("--shard", default="0/1")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--angles", nargs="*", type=float, default=[15, 35, 55, 75], help="상완 벌림 각도(아래 = 0). 두 팔 같은 각도")
     args = ap.parse_args()
@@ -138,10 +158,13 @@ def main() -> int:
     sets = sorted({s["set"]: s["dir"].split("/")[0] for s in idx["samples"]}.items())
     if args.only:
         sets = [s for s in sets if s[0] in args.only]
+    elif args.all:
+        pass
     else:
         sets = sorted(random.Random(args.seed).sample(sets, args.pick))
     jres = json.loads((root / "_joints" / "setup" / "joints.json").read_text(encoding="utf-8"))["sets"]
-    angles = [(a, a) for a in args.angles]
+    si, sn = (int(x) for x in args.shard.split("/"))
+    sets = sets[si::sn]
 
     from playwright.sync_api import sync_playwright
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(assets)))
@@ -159,16 +182,24 @@ def main() -> int:
         page.add_script_tag(content=js)
         for name, d in sets:
             try:
+                if args.random:
+                    rng = random.Random(f"{args.seed}:{name}")
+                    angles = [(rng.randint(int(args.min), int(args.max)), rng.randint(int(args.min), int(args.max)))
+                              for _ in range(args.random)]
+                else:
+                    angles = [(a, a) for a in args.angles]
                 recs = bend_set(page, root / d, jres[name], angles, None)
                 rows.append((name, root / d, recs))
-                print(f"{name}: 상완 방향 " + " ".join(str(r["upper_arm_dir"]) for r in recs), flush=True)
+                print(f"{name}: 상완 방향 " + " ".join(str(r["upper_arm_dir"]) for r in recs)
+                      + f" 통과 {sum(r['ok'] for r in recs)}/{len(recs)}", flush=True)
             except Exception as e:
                 fails.append(name)
                 print(f"FAIL {name}: {e}", file=sys.stderr, flush=True)
         browser.close()
     server.shutdown()
-    sheet(root, rows, root / "_aug" / "sheet.png")
-    print(f"완료 {len(rows)}개, 실패 {len(fails)}개 → {root / '_aug' / 'sheet.png'}")
+    sh = root / "_aug" / (f"sheet_{si}.png" if args.all else "sheet.png")
+    sheet(root, rows[:12], sh)
+    print(f"완료 {len(rows)}개, 실패 {len(fails)}개 {fails} → {sh}")
     return 1 if fails else 0
 
 
