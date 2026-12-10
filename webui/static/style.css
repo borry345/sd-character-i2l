@@ -105,6 +105,9 @@ ol.stages .mark { width: 16px; display: inline-block; text-align: center; }
 .layerlist tr.dragging { opacity: 0.4; }
 .layerlist tr.dropabove td { border-top: 3px solid #2563eb; }
 .layerlist tr.dropbelow td { border-bottom: 3px solid #2563eb; }
+/* 9: put a part on another bone (not .layerlist: that one hides .small cells when narrow) */
+.bonetab td { text-align: left; }
+.bonetab tr.cur td { background: #dbeafe; }
 
 /* touch-up: order left (scrolls by itself), editor right; never wraps under */
 .touchgrid { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 14px; align-items: start; }

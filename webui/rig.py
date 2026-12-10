@@ -243,6 +243,32 @@ def update_part(st, pid, new_name=None, hidden=None):
     return st
 
 
+def own_bone(st, p):
+    """the part turns on a bone of its own: a bone its split made (thigh and shin, a tail piece) or one it owns
+    (a forearm cut again at the wrist keeps the forearm bone)"""
+    b = st['bones'].get(p['bone']) or {}
+    return b.get('owner') == p['id'] or bool(p.get('group') and b.get('group') == p['group'])
+
+
+def set_bone(st, pid, bone):
+    """The person puts a part on another test bone so it moves with that piece (a shoe on the shin, a hair clip on
+    a twin tail). The first change keeps the automatic bone as bone0; picking it again drops the mark."""
+    p = find_part(st, pid)
+    bone = str(bone or '')
+    if bone not in st['bones']:
+        raise UserError(f'뼈가 없어요: {bone}')
+    if bone == p['bone']:
+        return st
+    if own_bone(st, p):
+        raise UserError('이 조각은 자기 뼈를 가진 조각이에요 (나눈 조각). 다른 조각을 이 뼈에 붙여 주세요.')
+    if 'bone0' not in p:
+        p['bone0'] = p['bone']
+    p['bone'] = bone
+    if p['bone'] == p['bone0']:
+        p.pop('bone0')
+    return st
+
+
 # ---------------------------------------------------------------- joint (knee, elbow, wrist)
 
 def _upper_point(cut):
@@ -382,7 +408,7 @@ def apply_preview(name, pid, names=None):
             base = n[:-len('_joint_line')] if is_line else n
             nm = rename.get(base, base) + ('_joint_line' if is_line else '')
             pieces.append({**{k: p[k] for k in ('tag', 'side', 'v1', 'hidden')}, 'id': ids[n],
-                           'name': unique(st, nm), 'bone': ub if base == up else lb,
+                           'name': unique(st, nm, skip={p['id']}), 'bone': ub if base == up else lb,
                            'file': _copy_piece(name, osp.join(d, n + '.png'), ids[n]), 'group': gid,
                            **({'joint_line': True} if is_line else {})})
             st['parts'].append(pieces[-1])  # temporarily, so unique() sees the new names
@@ -405,7 +431,7 @@ def apply_preview(name, pid, names=None):
                 bones[n] = bn
         for n in info['order_front_to_back']:
             pieces.append({**{k: p[k] for k in ('tag', 'side', 'v1', 'hidden')}, 'id': ids[n],
-                           'name': unique(st, rename[n]), 'bone': bones[n],
+                           'name': unique(st, rename[n], skip={p['id']}), 'bone': bones[n],
                            'file': _copy_piece(name, osp.join(d, n + '.png'), ids[n]), 'group': gid})
             st['parts'].append(pieces[-1])
         whole = osp.join(rig_dir(name), 'parts', f'{gid}_whole.png')
@@ -542,8 +568,10 @@ def undo(name, pid):
     gone = [i for i in g.get('pieces', []) if i not in {x['id'] for x in pieces}]
     if gone:  # a piece of this split was split again: undo that first, or the parts would be doubled
         raise UserError('이 조각과 같이 나뉜 조각 중 또 나눈 것이 있어요. 그쪽을 먼저 나누기 전으로 되돌려 주세요.')
+    put_back = []  # parts the person put on a bone of this split (a shoe on the shin) go back
     for b in g['bones_added']:
-        users = [x['name'] for x in st['parts'] if x['bone'] == b and x.get('group') != gid]
+        put_back += [x for x in st['parts'] if x['bone'] == b and x.get('group') != gid and 'bone0' in x]
+        users = [x['name'] for x in st['parts'] if x['bone'] == b and x.get('group') != gid and 'bone0' not in x]
         kids = [k for k, v in st['bones'].items() if v.get('parent') == b and v.get('group') != gid]
         if users or kids:
             raise UserError(f"이 조각을 또 나눈 조각이 있어요 ({', '.join(users + kids)}). 그쪽을 먼저 나누기 전으로 되돌려 주세요.")
@@ -552,6 +580,10 @@ def undo(name, pid):
     st['parts'][k:k] = [g['from']]
     for b in g['bones_added']:
         st['bones'].pop(b, None)
+    for x in put_back:  # its first bone when that is still there, else the uncut part's bone
+        x['bone'] = x['bone0'] if x['bone0'] in st['bones'] else g['from']['bone']
+        if x['bone'] == x['bone0']:
+            x.pop('bone0')
     if g.get('owner'):
         _, bn, old = g['owner']
         if bn in st['bones']:

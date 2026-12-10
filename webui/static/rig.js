@@ -56,7 +56,7 @@ function rigList() {
       h('td', { class: 'grip', title: '끌어서 순서 바꾸기' }, '☰'),
       h('td', {}, h('a', { href: '#', class: 'nm', title: p.name, onclick: e => { e.preventDefault(); if (S.rcur !== p.id) { S.rcur = p.id; rigReset(); } render(); } }, `${String(i).padStart(2, '0')} ${p.name}`),
         p.joint_line ? h('span', { class: 'badge info', title: '관절 외곽선: 굽히면 바깥으로 나온 부분만 보여요' }, '관절선') : p.group ? h('span', { class: 'badge' }, '조각') : ''),
-      h('td', { class: 'small muted' }, p.bone),
+      h('td', { class: 'small muted', title: p.bone0 ? `처음 뼈: ${p.bone0}` : '' }, p.bone + (p.bone0 ? ' ✎' : '')),
       h('td', {}, h('input', { type: 'checkbox', checked: !!p.hidden, onchange: async e => { await rigPost('part', { id: p.id, hidden: e.target.checked }); render(); } })));
     tr.addEventListener('dragstart', e => { S.rdrag = p.id; tr.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.id); });
     tr.addEventListener('dragend', () => tr.classList.remove('dragging'));
@@ -86,6 +86,7 @@ function rigEditor(p) {
     h('div', { class: 'box' }, h('h3', { class: 'nmh' }, p.name), h('div', { class: 'toolrow' },
       '이름 ', h('input', { value: p.name, id: 'rgName', onchange: async e => { await rigPost('part', { id: p.id, rename: e.target.value }); render(); } }),
       h('span', { class: 'muted', id: 'rgInfo' }, `${p.tag}${p.side ? ' · ' + (p.side === 'l' ? '그림 왼쪽' : '그림 오른쪽') : ''} · 뼈 ${p.bone}${b ? ` · ${b[2] - b[0]}×${b[3] - b[1]}px` : ' · 빈 조각'}`),
+      h('span', {}, ' 같이 움직일 뼈 ', boneSelect(p, 'rgBone')),
       p.group ? h('button', { id: 'rgUndo', title: '같이 나뉜 조각을 합쳐 나누기 전 한 장으로', onclick: () => rigUndo(p) }, `↺ 나누기 전으로 (${rigParts().filter(x => x.group === p.group).length}조각 → 한 장)`) : ''),
       h('div', { class: 'toolrow' }, '보기 ', seg('rgView', [['solo', '이 조각만'], ['dim', '다른 조각 흐리게'], ['all', '전체 합성']], S.rview, x => { S.rview = x; rigDraw(); })),
       h('div', { class: 'tooltabs' }, seg('rgTool', RIG_TOOLS, S.rtool, x => { S.rtool = x; rigReset(); render(); })),
@@ -360,6 +361,33 @@ function touchPane(p) {
       await rigPost('touch_reset', { id: p.id }); msg('손질 전으로 되돌렸어요', true); render(); } }, '↺ 손질 되돌리기')) : '');
 }
 
+// the test bone a part moves with: the person can put a part on another piece's bone (a shoe on the shin)
+// same rule as rig.own_bone: a bone its split made (thigh and shin) or one it owns (a forearm cut again at the wrist)
+function boneOwned(p) { const b = S.rig.state.bones[p.bone] || {}; return b.owner === p.id || !!(p.group && b.group === p.group); }
+// bones parent first, children indented under their parent (body > thigh_l > shin_l)
+function boneTree() {
+  const bones = S.rig.state.bones, out = [], kids = {};
+  Object.keys(bones).forEach(b => { const q = bones[b].parent || ''; (kids[q] = kids[q] || []).push(b); });
+  const walk = (b, d) => { out.push([b, d]); (kids[b] || []).forEach(c => walk(c, d + 1)); };
+  (kids[''] || []).forEach(b => walk(b, 0));
+  return out;
+}
+// shin_l ← thigh_l ← body
+function boneChain(b) { const bones = S.rig.state.bones, out = []; while (b && bones[b] && out.length < 50) { out.push(b); b = bones[b].parent; } return out.join(' ← '); }
+function boneSelect(p, id) {
+  if (boneOwned(p)) return h('span', { class: 'muted small', title: '나눈 조각은 자기 뼈로 돌아요. 다른 조각을 이 뼈에 붙여요.' }, `${p.bone} (자기 뼈)`);
+  return h('select', { id, class: 'bonesel', title: '이 조각이 같이 움직일 뼈. 예: 신발(footwear)은 같은 쪽 종아리(shin) 뼈',
+    onchange: async e => { await rigPost('bone', { id: p.id, bone: e.target.value }); msg(`${p.name} → ${e.target.value} 뼈에 붙였어요`, true); render(); } },
+    ...boneTree().map(([b, d]) => h('option', { value: b, selected: b === p.bone }, '\u00a0\u00a0'.repeat(d) + (d ? '└ ' : '') + b + (b === p.bone0 ? ' (처음 뼈)' : ''))));
+}
+function bonePanel() {
+  const parts = rigParts(), moved = parts.filter(p => p.bone0).length;
+  return h('details', { class: 'box', id: 'bonePanel', open: true }, h('summary', {}, h('b', {}, '조각을 다른 뼈에 붙이기 (같이 움직이기)'), moved ? ` · 옮긴 조각 ${moved}개` : ''),
+    h('p', { class: 'muted small' }, '안 나눈 조각은 처음에 몸통(body)이나 머리(head) 뼈에 붙어 있어요. 신발처럼 나눈 조각을 따라 움직여야 하는 조각은 여기서 그 뼈를 골라요 (예: footwear-l → shin_l). 고르면 바로 저장되고, 위 자세 시험에 바로 보여요. final_v2에는 v2 다시 확정을 눌러야 들어가요.'),
+    h('table', { class: 'bonetab', id: 'boneTable' }, h('tr', {}, h('th', {}, '조각'), h('th', {}, '태그'), h('th', {}, '같이 움직일 뼈'), h('th', {}, '부모 줄')),
+      ...parts.filter(p => !p.joint_line).map(p => h('tr', { class: p.bone0 ? 'cur' : '' }, h('td', { style: 'text-align:left' }, p.name), h('td', { class: 'small muted' }, p.tag), h('td', {}, boneSelect(p, 'bs_' + p.id)), h('td', { class: 'small muted', style: 'text-align:left' }, boneChain(p.bone))))));
+}
+
 // ------------------------------------------------------------------ 9. confirm v2
 function renderV2(m) {
   m.append(quick('v2', '9. v2 확정', [
@@ -367,6 +395,7 @@ function renderV2(m) {
     '<b>v1과 차이</b>: 기본 자세가 v1과 같아야 해요. 빨간 점은 조각이 겹치는 가장자리에서 생기는 작은 차이예요.',
     '<b>자세 시험</b>: 시험용 뼈로 관절을 굽혀 봐요. 시트의 <span style="color:#c0a">자홍</span>은 굽힌 관절 근처에서 배경이 보이는 틈이에요. 크면 8단계에서 선을 다시 그어요.',
     '아래 슬라이더로 뼈마다 직접 돌려 보고(−180°~+180°), 표정도 바꿔 끼워 봐요.',
+    '신발처럼 다리와 따로 노는 조각은 아래 <b>조각을 다른 뼈에 붙이기</b>에서 같이 움직일 뼈(예: shin_l)를 골라요. 8단계 조각 화면의 <b>같이 움직일 뼈</b>도 같은 기능이에요.',
     '<b>회전 중심</b>(그림의 빨간 점, 몸통은 파란 점)은 그 뼈가 도는 중심이에요. 점을 끌어 옮기면 저장되고, 다음 <b>v2 다시 확정</b>부터 rig.json·시험 자세에 쓰여요. <b>회전 중심 처음 위치로</b>로 되돌려요.'],
     '뼈는 시험용이에요. 실제 리깅은 리깅 도구에서 새로 잡으세요 (docs/RIGGING_TOOLS.md).'));
   if (!S.rig) { m.append(h('p', { class: 'muted' }, '불러오는 중…')); loadRig().then(() => { if (S.tab === 'v2') render(); }); return; }
@@ -387,6 +416,7 @@ function renderV2(m) {
       h('details', {}, h('summary', {}, '합성 / v1과 차이 그림'), h('div', { class: 'row' }, h('img', { class: 'full checker', src: r.composite, style: 'max-width:48%' }), h('img', { class: 'full', src: r.v1_diff_png, style: 'max-width:48%' })))));
   }
   m.append(poseBox());
+  m.append(bonePanel());
   poseDraw();
 }
 function poseBox() {

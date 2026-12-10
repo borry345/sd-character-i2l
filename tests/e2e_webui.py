@@ -703,6 +703,15 @@ def main():
         pg.click('#pivotReset'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('처음 위치로')")
         check(rstate()['bones']['shin_l']['pivot'] == pv0 and 'pivot0' not in rstate()['bones']['shin_l'], '회전 중심 처음 위치로')
         check(not pg.query_selector('#pivotStale'), '처음 위치로 돌리면 다시 확정 안내가 사라짐')
+        # put a body part (a shoe, here the first part on the body bone) on the shin bone, then back
+        bp = next(x for x in rstate()['parts'] if x['bone'] == 'body')
+        pg.select_option(f'#bs_{bp["id"]}', 'shin_l'); pg.wait_for_function("document.querySelector('#msg').textContent.includes('뼈에 붙였어요')")
+        bp2 = next(x for x in rstate()['parts'] if x['id'] == bp['id'])
+        check(bp2['bone'] == 'shin_l' and bp2['bone0'] == 'body' and pg.is_visible('#bonePanel'), f"조각을 다른 뼈에 붙이기: {bp['name']} → shin_l")
+        check('자기 뼈' in pg.inner_text('#boneTable') and not pg.query_selector(f'#bs_{next(x for x in rstate()["parts"] if x["name"] == "thigh_l")["id"]}'), '나눈 위 조각(thigh_l)도 자기 뼈: 고르는 칸 없음')
+        shot('26c_v2_bone.png')
+        pg.select_option(f'#bs_{bp["id"]}', 'body'); time.sleep(0.8)
+        check('bone0' not in next(x for x in rstate()['parts'] if x['id'] == bp['id']), '처음 뼈로 되돌리면 표시가 사라짐')
         pg.close()
 
         # ---- every tab at several zoom levels / window sizes
@@ -724,10 +733,20 @@ def main():
                     r = p2.evaluate("(() => { const a = document.querySelector('.touchleft').getBoundingClientRect(), b = document.querySelector('#rigEditor').getBoundingClientRect(); return [a.right, b.left, a.top, b.top]; })()")
                     over = p2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     check((r[1] >= r[0] - 1 and abs(r[3] - r[2]) < 5 or w < 700) and over <= 1, f'{nm}: 8단계 편집 창이 조각 목록 옆, 가로 넘침 없음 ({over}px)')
+                    hd = p2.query_selector('#rigEditor .box')  # the part's name row with 같이 움직일 뼈
+                    hd.screenshot(path=osp.join(a.shots, f'size_{nm}_rig_bone.png'))
+                    r = p2.evaluate("(() => { const s = document.querySelector('#rgBone') || document.querySelector('#rgInfo'), b = document.querySelector('#rigEditor .box').getBoundingClientRect(), q = s.getBoundingClientRect(); return [q.right, b.right, q.width]; })()")
+                    check(r[0] <= r[1] + 1 and r[2] > 0, f'{nm}: 8단계 같이 움직일 뼈 칸이 상자 안에 보임')
                 if tab == 'v2':
                     p2.wait_for_selector('#poseCanvas')
                     over = p2.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     check(over <= 1 and p2.evaluate("document.querySelector('#poseCanvas').getBoundingClientRect().width") > 200, f'{nm}: 9단계 가로 넘침 없음, 자세 그림 보임 ({over}px)')
+                    bp = p2.query_selector('#bonePanel'); bp.scroll_into_view_if_needed(); time.sleep(0.3)
+                    bp.screenshot(path=osp.join(a.shots, f'size_{nm}_v2_bone.png'))
+                    r = p2.evaluate("(() => { const t = document.querySelector('#boneTable').getBoundingClientRect(), b = document.querySelector('#bonePanel').getBoundingClientRect(); return [t.right, b.right]; })()")
+                    cols = p2.evaluate("(() => [...document.querySelectorAll('#boneTable tr')].slice(1).map(tr => [...tr.cells].filter(c => c.offsetWidth > 0).length))()")
+                    chain = p2.evaluate("(() => { const tr = [...document.querySelectorAll('#boneTable tr')].find(t => t.cells[0].textContent === 'shin_l'); return tr && tr.cells[3].offsetWidth > 0 ? tr.cells[3].textContent : ''; })()")
+                    check(r[0] <= r[1] + 1 and set(cols) == {4} and chain == 'shin_l ← thigh_l ← body', f'{nm}: 9단계 뼈 붙이기 표가 상자 안, 네 칸 모두 보임 (부모 줄 {chain!r})')
             p2.close()
         br.close()
     srv.shutdown()

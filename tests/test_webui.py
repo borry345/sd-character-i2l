@@ -963,6 +963,41 @@ def test_rig_joint_chain_lr_undo(app, data):
     assert [x['name'] for x in st['parts']] == [x['name'] for x in v1] and set(st['bones']) == {'body', 'head'}
 
 
+def test_rig_put_a_part_on_another_bone(app):
+    """a shoe stays on the body bone: the person puts it on the shin so it bends with the leg"""
+    final_v1(app)
+    st = rig.init_state('char')
+    leg = by_name(st, 'legwear')['id']
+    rig.joint_preview('char', leg, [80, 200, 130, 200], ['thigh', 'shin'])
+    st = rig.apply_preview('char', leg, ['thigh_l', 'shin_l'])
+    # cutting the shin again may keep its name: the piece being cut is not a name clash (no 'shin_l_2')
+    rig.joint_preview('char', by_name(st, 'shin_l')['id'], [80, 230, 130, 230], ['shin', 'foot'], cap=False)
+    st = rig.apply_preview('char', by_name(st, 'shin_l')['id'], ['shin_l', 'foot_l'])
+    assert 'shin_l' in [x['name'] for x in st['parts']] and 'shin_l_2' not in [x['name'] for x in st['parts']]
+    st = rig.undo('char', by_name(st, 'foot_l')['id'])
+    face = by_name(st, 'face')['id']
+    v = app.api('POST', '/api/rig/bone', {}, {'name': 'char', 'id': face, 'bone': 'shin_l'})
+    p = [x for x in v['state']['parts'] if x['id'] == face][0]
+    assert p['bone'] == 'shin_l' and p['bone0'] == 'head'
+    with pytest.raises(core.UserError, match='뼈가 없어요'):
+        rig.set_bone(rig.load_state('char'), face, 'nope')
+    with pytest.raises(core.UserError, match='자기 뼈'):  # a cut piece turns on its own bone
+        rig.set_bone(rig.load_state('char'), by_name(st, 'shin_l')['id'], 'body')
+    with pytest.raises(core.UserError, match='자기 뼈'):  # the upper piece too (its bone was made by the same cut)
+        rig.set_bone(rig.load_state('char'), by_name(st, 'thigh_l')['id'], 'body')
+    # it moves with the shin in a pose
+    st = rig.load_state('char')
+    M = rig.world(st['bones'], {'shin_l': 30})
+    assert not np.allclose(M[by_name(st, 'face')['bone']], np.eye(3))
+    # back to the first bone drops the mark; undoing the split puts a moved part back on its first bone
+    st = rig.save_state('char', rig.set_bone(st, face, 'head'))
+    assert 'bone0' not in by_name(st, 'face')
+    st = rig.save_state('char', rig.set_bone(st, face, 'shin_l'))
+    st = rig.undo('char', by_name(st, 'thigh_l')['id'])
+    assert by_name(st, 'face')['bone'] == 'head' and 'bone0' not in by_name(st, 'face')
+    assert set(st['bones']) == {'body', 'head'}
+
+
 def test_rig_bad_cut_lines(app):
     final_v1(app)
     st = rig.init_state('char')

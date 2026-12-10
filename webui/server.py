@@ -204,6 +204,8 @@ class App:
         if act == 'part':
             return edit(lambda: rig.save_state(name, rig.update_part(rig.load_state(name), g('id'), g('rename'),
                                                                     g('hidden'))))
+        if act == 'bone':
+            return edit(lambda: rig.save_state(name, rig.set_bone(rig.load_state(name), g('id'), g('bone'))))
         if act in ('joint', 'chain'):
             with self.plock:
                 if act == 'joint':
